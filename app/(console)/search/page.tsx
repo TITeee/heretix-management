@@ -72,6 +72,7 @@ const ECOSYSTEMS = [
   "Maven",
   "NuGet",
   "Packagist",
+  "WordPress",
 ]
 
 type SearchMode = "package" | "id" | "cpe" | "advisory"

@@ -44,6 +44,7 @@ const ECOSYSTEMS = [
   "Maven",
   "NuGet",
   "Packagist",
+  "WordPress",
   "Other",
 ]
 

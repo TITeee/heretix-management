@@ -144,6 +144,18 @@ describe("parsePURL", () => {
     expect(buildPURL(parsed.name, parsed.version!, parsed.ecosystem)).toBe(purl)
   })
 
+  it("names WordPress software <kind>:<slug> in heretix's WordPress ecosystem, and round-trips it", () => {
+    for (const [purl, name] of [
+      ["pkg:wordpress/plugin/akismet@5.3.1", "plugin:akismet"],
+      ["pkg:wordpress/theme/twentytwentyfive@1.3", "theme:twentytwentyfive"],
+      ["pkg:wordpress/core/wordpress@6.8.3", "core:wordpress"],
+    ]) {
+      const parsed = parsePURL(purl)!
+      expect(parsed).toMatchObject({ name, ecosystem: "WordPress" })
+      expect(buildPURL(parsed.name, parsed.version!, parsed.ecosystem)).toBe(purl)
+    }
+  })
+
   it("maps a cargo PURL to the crates.io ecosystem", () => {
     expect(parsePURL("pkg:cargo/serde@1.0.203")).toMatchObject({ name: "serde", ecosystem: "crates.io" })
   })

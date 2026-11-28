@@ -18,6 +18,9 @@ export function buildPURL(name: string, version: string, ecosystem: string): str
   if (ecosystem === "RubyGems")   return `pkg:gem/${name}@${version}`
   if (ecosystem === "Packagist")  return `pkg:composer/${name}@${version}`
   if (ecosystem === "crates.io")  return `pkg:cargo/${name}@${version}`
+  // WordPress software is stored as "<kind>:<slug>" (core:wordpress,
+  // plugin:akismet), heretix's own naming; the kind is the PURL's namespace.
+  if (ecosystem === "WordPress")  return `pkg:wordpress/${name.replace(":", "/")}@${version}`
   if (ecosystem.startsWith("Ubuntu:"))    return `pkg:deb/ubuntu/${name}@${version}`
   if (ecosystem.startsWith("Debian:"))    return `pkg:deb/debian/${name}@${version}`
   if (ecosystem.startsWith("AlmaLinux:")) return `pkg:rpm/almalinux/${name}@${version}`
@@ -45,6 +48,9 @@ export const PURL_TYPE_MAP: Record<string, string> = {
   nuget:    "NuGet",
   gem:      "RubyGems",
   cargo:    "crates.io",
+  // heretix's own type and ecosystem (heretix-cli's WordPress collector): no
+  // OSV ecosystem or registered PURL type exists for WordPress.
+  wordpress: "WordPress",
 }
 
 export const OS_PURL_TYPES = new Set(["rpm", "deb", "apk"])
@@ -188,7 +194,9 @@ export function parsePURL(purl: string, fallbackDistro?: string): ParsedPURL | n
   // Maven joins with ":" (groupId:artifactId): the form heretix-api and OSV
   // match on, and what heretix-cli's own collectors send. Joined with "/", a
   // Maven package from an SBOM never matched a single advisory.
-  const separator = ecosystem === "Maven" ? ":" : "/"
+  // WordPress likewise (core:wordpress, plugin:akismet), the form heretix-api
+  // matches the Wordfence rows on.
+  const separator = ecosystem === "Maven" || ecosystem === "WordPress" ? ":" : "/"
   const name = namespace + separator + decodeURIComponent(fullPath.slice(lastSlash + 1))
   return { type, namespace, name, version, qualifiers, ecosystem }
 }

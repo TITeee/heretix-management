@@ -65,6 +65,15 @@ describe("isOwnAdvisoryProduct", () => {
   })
 })
 
+describe("isOwnAdvisoryProduct: WordPress (Wordfence)", () => {
+  it("finds the row of the alert's own plugin under the wordpress vendor", () => {
+    const wp = { ecosystem: "WordPress", packageName: "plugin:akismet" }
+    expect(isOwnAdvisoryProduct({ vendor: "wordpress", product: "plugin:akismet" }, wp)).toBe(true)
+    expect(isOwnAdvisoryProduct({ vendor: "wordpress", product: "plugin:akismet-privacy-policies" }, wp)).toBe(false)
+    expect(isOwnAdvisoryProduct({ vendor: "wordpress", product: "theme:akismet" }, wp)).toBe(false)
+  })
+})
+
 describe("isOwnAdvisory", () => {
   it("is true when any row is the alert's own", () => {
     const rows = [

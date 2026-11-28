@@ -9,6 +9,7 @@ import { cnaModules } from "@/lib/cna-modules"
 import { fixStatusLabel } from "@/lib/fix-status"
 import { isOwnAdvisory, isOwnAdvisoryProduct, type AdvisoryAlert } from "@/lib/advisory-own"
 import { collectWorkarounds } from "@/lib/workarounds"
+import { copyrightMessageOf, copyrightNoticesOf } from "@/lib/advisory-copyright"
 import { ownVersions, osvRangeLabel, isOwnOsvPackage, ownOsvRecordsFirst } from "@/lib/osv-own-versions"
 
 export type NvdPackage = {
@@ -90,9 +91,41 @@ export type AdvisoryVulnerability = {
   publishedAt: string | null
   affectedProducts: AdvisoryAffectedProduct[]
   // Vendor-specific fields the fetcher didn't normalize into the columns above.
-  // Only zabbix_component (Zabbix's affected-component tag, e.g. "Frontend",
-  // "Agent2") is read out of this today.
+  // Read out of it: zabbix_component (Zabbix's affected-component tag, e.g.
+  // "Frontend", "Agent2") and copyrights (a Wordfence record's notices).
   rawData?: Record<string, unknown> | null
+}
+
+// Shown under a record that carries copyright notices (Wordfence: Defiant's, and MITRE's for
+// a CVE). Their license asks that the notices and the license go with the record; the link
+// to the record is its Reference above. The notice lines are always shown; only the long
+// license text is folded away, to open on demand.
+function CopyrightSection({ rawData }: { rawData: AdvisoryVulnerability["rawData"] }) {
+  const notices = copyrightNoticesOf(rawData)
+  if (notices.length === 0) return null
+  const message = copyrightMessageOf(rawData)
+  return (
+    <section className="space-y-2">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Copyright</h3>
+      {message && <p className="text-xs text-muted-foreground">{message}</p>}
+      {notices.map((n) => (
+        <div key={n.notice} className="space-y-1">
+          <p className="text-xs font-medium">{n.notice}</p>
+          {n.license && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">License</summary>
+              <p className="mt-1 leading-relaxed">{n.license}</p>
+            </details>
+          )}
+          {n.licenseUrl && (
+            <a href={n.licenseUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline break-all">
+              {n.licenseUrl}
+            </a>
+          )}
+        </div>
+      ))}
+    </section>
+  )
 }
 
 function getZabbixComponents(rawData: AdvisoryVulnerability["rawData"]): string[] {
@@ -859,6 +892,9 @@ export function AdvisoryTab({ detail, loading, alert }: { detail: VulnDetail | n
               </div>
             </section>
           )}
+
+          {/* Copyright notices the record asks to be shown with it (Wordfence), last */}
+          <CopyrightSection rawData={adv.rawData} />
         </div>
       ))}
     </div>
