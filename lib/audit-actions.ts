@@ -22,6 +22,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   alerts_status_changed: "Alerts Status Changed",
   alerts_accepted: "Alerts Accepted",
   alerts_exported: "Alerts Exported",
+  remediation_plan_exported: "Remediation Plan Exported",
   api_token_created: "Token Created",
   api_token_revoked: "Token Revoked",
   api_token_deleted: "Token Deleted",

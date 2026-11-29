@@ -23,7 +23,7 @@ It keeps what each of your assets has installed, finds the vulnerabilities in it
 ## Features
 
 - **Inventory**: SBOMs from heretix-cli, Trivy, Syft or cdxgen, appliances by hand or CSV, and each asset's package history
-- **Remediation**: an asset's alerts grouped by the change that fixes them, and the ones with no fix yet in groups of their own
+- **Remediation**: an asset's alerts grouped by the change that fixes them, and the ones with no fix yet in groups of their own; the plan can be exported as a work procedure and an OS update script *(Beta)*
 - **Services**: for a host collected by heretix-cli, which services run the vulnerable code, and which need a restart after an upgrade
 - **Prioritization**: CISA KEV, EPSS, SLA due dates, the distro's own rating and fix status
 - **Dependency graph**: what depends on a vulnerable package

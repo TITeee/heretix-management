@@ -106,6 +106,24 @@ Changes are ordered with KEV first, then by the worst severity, then by the numb
 
 **Accepted, but a fix is now available** lists, grouped the same way as the changes, the alerts ignored as Accepted risk by hand that a later scan found a fixed version for. They stay ignored, since a hand-made acceptance may rest on more than the missing fix; open one to reconsider it.
 
+### Exporting the plan *(Beta)*
+
+The groups can be taken away as a work procedure, for the people who make the change and approve it. The export is in beta: the plans, their files and the script are new, so check each step against the asset before relying on it. **Export plan (Markdown)** at the top writes the whole plan; **Plan** on a group writes that group alone. On a host with OS packages to update, **Export OS update script** writes those updates as one shell script; an appliance or a product registered by hand gets none, since it is updated by its vendor's own means. Everything in them is generated from the asset's data by code: nothing is written by a model, and heretix runs none of it. Each export is recorded in the audit log.
+
+| Group | In the plan |
+|---|---|
+| Update an OS package, on a host | Every installed binary of the source package, updated together: a check that changes nothing, the update, a check of the versions afterwards, and the services to restart (those that had the packages loaded at the scan, when heretix-cli collected as root) |
+| Update an OS package, on an image | Building the image again on the newest base, with a Dockerfile line to update the packages until the base has the fix |
+| Dependencies and Go | The versions to reach, with an example command for the ecosystem's usual tool, to make in the project that builds the asset |
+| Update a product | A change request draft: product, installed and target versions, the findings, and the workarounds verbatim with their sources. The rollback, the change window and the owner are left to fill in |
+| No fix available | A checklist with each finding's workarounds, verbatim, and the facts about the package (nothing depends on it, nothing had it loaded) |
+
+Versions are not pinned in the commands: a Debian or Ubuntu fixed version is the source package's, which a binary need not carry (an epoch, a binNMU `+b1`), so the update takes the distribution's newest build, and the check afterwards compares the **source** version with dpkg. On RHEL-family and Alpine hosts the versions are listed, and the scan that follows is the check. A Debian or Ubuntu kernel is updated through its metapackage (`linux-image-amd64`, `linux-generic`), since a fixed kernel comes as a new package under a new name; a kernel needs a reboot, and the old one is reported until it is removed.
+
+The plan starts with what code checked, for the whole plan and for each group: that every open finding is in exactly one step, that the target is at or above every fix in the group, a change of major version, a kernel or a library most processes load, whether the SBOM knows what runs, and findings matched without a version comparison. Workarounds are read from heretix-api for at most 50 findings of a group, the most urgent first; the plan says how many more there are, and which could not be read. Each group's table lists its 100 most urgent findings and counts the rest, which stay on the Remediation tab.
+
+The script checks by default (`MODE=check`) and changes nothing; `MODE=apply` updates, then checks, and exits 1 when a package did not reach its fix. It stops on any host but the plan's (`FORCE=1` runs it anyway), and it never restarts or reboots anything: it prints what to restart. Package names that are not plain package names (from an SBOM anyone with an import token could write) are left out of the commands, and the plan says so.
+
 ## Services
 
 An asset collected by heretix-cli on the host, as root, also has a **Services** tab: its open findings by the services that run the vulnerable code. heretix-cli reads which files each running process has loaded (`/proc`), so a library's services include those that load it through another library, which the declared dependencies only say they might.

@@ -1,0 +1,198 @@
+/**
+ * A remediation plan (lib/remediation-plan.ts) as a Markdown procedure for people to read and
+ * approve: what to change, the commands, what code checked, and what is left to them.
+ *
+ * Text from the data (summaries, workarounds, package names) is untrusted: inline it is escaped so
+ * it cannot turn into markup or HTML, and a workaround goes into a fenced block, verbatim.
+ */
+import { osCommands, printable, shQuote } from "@/lib/remediation-plan-commands"
+import type { Check, DependencyItem, NoFixItem, OsUpdateItem, PlanAlertLine, PlanDocument, PlanItem, ProductItem, WorkaroundEntry } from "@/lib/remediation-plan"
+
+const LEVEL: Record<Check["level"], string> = { ok: "OK", warning: "Warning", attention: "Needs attention" }
+const TIER: Record<PlanAlertLine["severity"], string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "Unknown" }
+
+/**
+ * Inline text: no markup, no HTML, one line. Only what can start markup in the middle of a line
+ * is escaped (emphasis, code, links, HTML, table cells), so the raw file stays readable.
+ */
+export function mdText(s: string): string {
+  return s
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>|]/g, (c) => `\\${c}`)
+    // One tilde is a Debian version ("1~deb12u1"); two would strike text through.
+    .replace(/~~/g, "~\\~")
+}
+
+/** A fenced block that the text cannot close: a fence longer than any run of backticks in it. */
+export function mdFence(text: string, lang = ""): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length))
+  const fence = "`".repeat(Math.max(3, longest + 1))
+  return `${fence}${lang}\n${text.replace(/\n+$/, "")}\n${fence}`
+}
+
+function checks(list: Check[]): string {
+  return list.map((c) => `- **${LEVEL[c.level]}**: ${mdText(c.text)}`).join("\n")
+}
+
+/**
+ * The rows of a group's findings table. A no-fix group on an RHEL host can hold tens of thousands,
+ * which no one reads in a procedure: the most urgent ones are listed (KEV, severity, CVSS; the
+ * alerts come in that order), and the rest are counted.
+ */
+export const FINDINGS_ROWS = 100
+
+function findings(alerts: PlanAlertLine[]): string {
+  const rest = alerts.length - FINDINGS_ROWS
+  const rows = alerts.slice(0, FINDINGS_ROWS).map((a) => [
+    mdText(a.externalId),
+    mdText(`${a.package} ${a.version}`),
+    a.fixedVersion ? mdText(a.fixedVersion) : "none yet",
+    `${TIER[a.severity]}${a.cvssScore !== null ? ` ${a.cvssScore.toFixed(1)}` : ""}`,
+    a.isKev ? "KEV" : "",
+    a.summary ? mdText(a.summary.length > 140 ? `${a.summary.slice(0, 140)}...` : a.summary) : "",
+  ].join(" | "))
+  const table = ["| Finding | Package | Fixed in | Severity | KEV | Summary |", "|---|---|---|---|---|---|", ...rows.map((r) => `| ${r} |`)].join("\n")
+  return rest > 0 ? `${table}\n\n${alerts.length} findings: the ${FINDINGS_ROWS} most urgent are listed, and ${rest} more are on the asset's Remediation tab.` : table
+}
+
+function upgrades(item: { upgradeTo: { package: string; from: string; version: string }[] }): string {
+  return item.upgradeTo.map((u) => `- ${mdText(u.package)}: ${mdText(u.from)} to **${mdText(u.version)}** or later`).join("\n")
+}
+
+function workarounds(entries: WorkaroundEntry[]): string {
+  if (entries.length === 0) return "No advisory was read for these findings."
+  return entries.map((e) => {
+    if (e.workarounds.length === 0) return `**${mdText(e.externalId)}**: no published workaround.`
+    return e.workarounds.map((w) => `**${mdText(e.externalId)}**, from ${mdText(w.sources.join(", "))}:\n\n${mdFence(w.text, "text")}`).join("\n\n")
+  }).join("\n\n")
+}
+
+function osUpdate(item: OsUpdateItem): string {
+  const out: string[] = []
+  out.push(`Packages built from **${mdText(item.sourcePackage)}** on this asset, updated together: ${item.binaries.map((b) => `${mdText(b.name)} ${mdText(b.version)}`).join(", ") || "none"}.`)
+  out.push(`Target: the fixed version of the source package ${mdText(item.sourcePackage)}, from the distribution's newest build:\n\n` + item.upgradeTo.map((u) => `- ${mdText(u.from)} to **${mdText(u.version)}** or later`).join("\n"))
+  if (item.image) {
+    out.push([
+      "**This is a container image: update it by building it again, not inside a running container.**",
+      "",
+      "1. Rebuild on the newest base image: `docker build --pull --no-cache ...`.",
+      "2. If the base image has no fixed build yet, update the packages in the Dockerfile for now:",
+      "",
+      mdFence(imageLine(item) ?? "# No package manager is known for this image", "dockerfile"),
+      "",
+      "3. Scan the new image (see Verify).",
+    ].join("\n"))
+    return out.join("\n\n")
+  }
+  const cmd = osCommands(item)
+  if (cmd) {
+    out.push("1. Check what would change (changes nothing):\n\n" + mdFence(cmd.check.join("\n"), "sh"))
+    out.push("2. Update:\n\n" + mdFence(cmd.apply.join("\n"), "sh"))
+    out.push("3. Confirm the installed versions:\n\n" + mdFence(cmd.verify.join("\n"), "sh"))
+  }
+  if (item.reboot) out.push("4. **Reboot** for the new kernel to run. heretix does not reboot anything; plan the window.")
+  else if (item.restart.known) {
+    out.push(item.restart.services.length > 0
+      ? `4. Restart the services that had these packages loaded at the scan: ${item.restart.services.map(mdText).join(", ")}.`
+      : "4. No running process had these packages loaded at the scan: no restart is known to be needed.")
+  } else {
+    out.push("4. Restart what uses the packages. Which services do is not known from this SBOM: find them with `needs-restarting -s` (dnf) or `needrestart -r l` (apt).")
+  }
+  return out.join("\n\n")
+}
+
+function imageLine(item: OsUpdateItem): string | null {
+  const pkgs = item.updatePackages.join(" ")
+  if (!pkgs) return null
+  switch (item.manager) {
+    case "apt": return `RUN apt-get update && apt-get install -y --only-upgrade ${pkgs} && rm -rf /var/lib/apt/lists/*`
+    case "dnf": return `RUN dnf upgrade -y ${pkgs} && dnf clean all`
+    case "apk": return `RUN apk upgrade --no-cache ${pkgs}`
+    default: return null
+  }
+}
+
+function dependency(item: DependencyItem): string {
+  const out: string[] = []
+  if (item.kind === "via_direct") out.push(`The vulnerable packages come in through the direct dependencies **${item.roots.map(mdText).join(", ")}**. Upgrading them is the change; the versions the vulnerable packages must reach:`)
+  else if (item.kind === "go_rebuild") out.push("The findings are in the Go standard library compiled into the binaries: rebuild them with a newer Go.")
+  else out.push(`Ecosystem: ${mdText(item.ecosystem)}.`)
+  out.push(upgrades(item))
+  if (item.commandHints.length > 0) out.push("Example, to adapt to the project:\n\n" + mdFence(item.commandHints.join("\n"), "sh"))
+  out.push("This change is made in the project that builds the asset, then the asset is collected and scanned again.")
+  return out.join("\n\n")
+}
+
+function product(item: ProductItem): string {
+  return [
+    "Change request draft:",
+    "",
+    `| Field | Value |`,
+    `|---|---|`,
+    `| Product | ${mdText(item.product)} |`,
+    `| Installed | ${item.upgradeTo.map((u) => mdText(u.from)).join(", ")} |`,
+    `| Target | ${item.upgradeTo.map((u) => `${mdText(u.version)} or later`).join(", ")} (check the vendor's release notes for the line you run) |`,
+    `| Change window | (to fill in) |`,
+    `| Rollback | (to fill in: heretix cannot take it from the data) |`,
+    `| Owner / approver | (to fill in) |`,
+    "",
+    "Workarounds until the update, verbatim from the advisories:",
+    "",
+    workarounds(item.workarounds),
+    "",
+    "After the update, edit the package's version on the asset in heretix-management and scan again.",
+  ].join("\n")
+}
+
+function noFix(item: NoFixItem): string {
+  const out: string[] = []
+  out.push("No release fixes these findings yet. What is left is a decision per finding: apply a workaround, remove the package, accept the risk with a reason, or wait for the fix (heretix reopens an alert accepted with \"reopen on fix\" when one appears).")
+  out.push("Checklist:\n\n" + [
+    "- [ ] Read each workaround below and decide whether it applies to this asset's configuration",
+    "- [ ] Apply the workarounds that do, and record it on the alert",
+    "- [ ] Accept or wait for the rest, with the reason, on the Remediation tab",
+  ].join("\n"))
+  if (item.notDependedOn.length > 0) out.push(`Facts, not advice: nothing installed depends on ${item.notDependedOn.map(mdText).join(", ")} (an essential package may still need it).`)
+  if (item.notInUse.length > 0) out.push(`No running process had ${item.notInUse.map(mdText).join(", ")} loaded at the scan.`)
+  out.push("Workarounds, verbatim from the advisories:\n\n" + workarounds(item.workarounds))
+  return out.join("\n\n")
+}
+
+function body(item: PlanItem): string {
+  switch (item.kind) {
+    case "os_update": return osUpdate(item)
+    case "product_update": return product(item)
+    case "no_fix": return noFix(item)
+    default: return dependency(item)
+  }
+}
+
+export function renderPlanMarkdown(doc: PlanDocument): string {
+  const a = doc.asset
+  const out: string[] = []
+  out.push(`# Remediation plan (Beta): ${mdText(a.name)}`)
+  out.push([
+    `- ${a.assetType === "docker_image" ? "Image" : "Host"}: ${mdText(a.hostname)}`,
+    `- OS: ${mdText(a.osName || "unknown")}`,
+    `- Inventory: ${a.scannedAt ? a.scannedAt.toISOString() : "unknown"}${a.sbomTool ? `, ${mdText(a.sbomTool)}` : ""}`,
+    `- Generated: ${doc.generatedAt.toISOString()} by heretix-management, for ${doc.alertCount} open finding(s)`,
+  ].join("\n"))
+  out.push("> **Beta.** This export is new: check each step against the asset before you rely on it.\n>\n> Generated from the asset's data by code; nothing in it was written by a model. The checks say what code verified; everything else is for you to judge before approving. heretix runs none of these steps.")
+  out.push("## Checks\n\n" + checks(doc.checks))
+  if (doc.items.length === 0) out.push("No open findings: nothing to do.")
+  doc.items.forEach((item, i) => {
+    out.push(`## ${i + 1}. ${mdText(item.title)}`)
+    out.push(findings(item.alerts))
+    if (item.checks.length > 0) out.push("Checks:\n\n" + checks(item.checks))
+    out.push(body(item))
+  })
+  out.push("## Verify\n\n" + [
+    "Collect the asset again and scan it. Alerts whose package was updated are resolved by the scan; the plan worked when none of the findings above is still open.",
+    "",
+    mdFence(a.assetType === "docker_image"
+      ? `heretix-cli collect --image <new image> --output sbom.json\nheretix-cli upload sbom.json --hostname ${shQuote(printable(a.hostname))}`
+      : `sudo heretix-cli collect --output sbom.json\nheretix-cli upload sbom.json --hostname ${shQuote(printable(a.hostname))}`, "sh"),
+  ].join("\n"))
+  return out.join("\n\n") + "\n"
+}

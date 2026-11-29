@@ -1,0 +1,426 @@
+/**
+ * A remediation plan as a work procedure: the Remediation tab's groups (lib/remediation.ts)
+ * turned into what someone carries out, for an asset as a whole or for one group.
+ *
+ * Everything here is taken from the data, by code: the packages and versions from the asset's
+ * inventory and alerts, the workarounds verbatim from the advisories, and the restarts from what
+ * heretix-cli saw running. Nothing is written by a model. What can be checked mechanically is
+ * checked, and the results go with the plan (see Check), so the person who approves it knows what
+ * was verified and what is left to them.
+ *
+ * Package names and versions come from an imported SBOM, which anyone with an import token can
+ * write, so a name that is not a plain package name is never put into a command (SAFE_TOKEN); the
+ * item says so instead.
+ */
+import { fixStatusLabel } from "@/lib/fix-status"
+import { compareAlertUrgency, isOsEcosystem, type RemediationAction, type RemediationPlan } from "@/lib/remediation"
+import { getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
+import { compareVersions, versionFlavor, type VersionFlavor } from "@/lib/version-compare"
+import type { Workaround } from "@/lib/workarounds"
+
+export type PlanAsset = {
+  name: string
+  hostname: string
+  /** "host" or "docker_image". */
+  assetType: string
+  osName: string
+  scannedAt: Date | null
+  sbomTool: string | null
+}
+
+export type PlanAlert = {
+  id: string
+  distroPriority: string | null
+  externalId: string
+  packageName: string
+  packageVersion: string
+  ecosystem: string
+  sourcePackage: string | null
+  fixedVersion: string | null
+  fixStatus: string | null
+  severity: string | null
+  cvssScore: number | null
+  isKev: boolean
+  summary: string | null
+  approximateMatch: boolean
+}
+
+export type PlanPackage = {
+  name: string
+  version: string
+  ecosystem: string
+  source: string
+  sourcePackage: string | null
+  sourceVersion: string | null
+  direct: boolean | null
+  inUse: boolean | null
+  usedBy: string[]
+}
+
+/** The workarounds read for a group's alerts (lib/remediation-plan-data.ts reads at most a few per group). */
+export type GroupWorkarounds = {
+  byAlert: Map<string, Workaround[]>
+  /** Alerts of the group whose advisories were not read, past the limit. */
+  omitted: number
+  /** Alerts whose advisories could not be read (heretix-api unreachable, ...). */
+  failed: number
+}
+
+export type CheckLevel = "ok" | "warning" | "attention"
+export type Check = { level: CheckLevel; text: string }
+
+export type PlanAlertLine = {
+  externalId: string
+  package: string
+  version: string
+  fixedVersion: string | null
+  severity: SeverityTier
+  cvssScore: number | null
+  isKev: boolean
+  summary: string | null
+}
+
+export type PackageManager = "apt" | "dnf" | "apk"
+
+type ItemBase = {
+  /** The Remediation tab's group key, and which list it is in. */
+  key: string
+  section: "actions" | "noFix"
+  title: string
+  alerts: PlanAlertLine[]
+  checks: Check[]
+}
+
+export type OsUpdateItem = ItemBase & {
+  kind: "os_update"
+  image: boolean
+  manager: PackageManager | null
+  sourcePackage: string
+  /** The installed binary packages built from the source package, which are updated together. */
+  binaries: { name: string; version: string }[]
+  /** Binaries left out of the commands because their names are not plain package names. */
+  unsafeBinaries: string[]
+  upgradeTo: RemediationAction["upgradeTo"]
+  /** The source version each binary must reach, for a dpkg check after the update (Debian, Ubuntu). */
+  debSourceFix: string | null
+  restart: { known: boolean; services: string[] }
+  /** A kernel is updated: the fix runs only after a reboot. */
+  reboot: boolean
+  /**
+   * The packages the commands name. Usually the binaries; for a Debian or Ubuntu kernel, the
+   * kernel metapackages installed (linux-image-amd64, linux-generic), since a fixed kernel comes
+   * as a new package under a new ABI name (linux-image-6.1.0-22-amd64) that updating the old one
+   * never installs. Empty when there is nothing safe to name.
+   */
+  updatePackages: string[]
+}
+
+export type DependencyItem = ItemBase & {
+  kind: "direct_upgrade" | "via_direct" | "package_update" | "go_rebuild"
+  ecosystem: string
+  roots: string[]
+  upgradeTo: RemediationAction["upgradeTo"]
+  /** Example commands, one per upgrade, for the ecosystem's usual tool; none when there is no usual one. */
+  commandHints: string[]
+}
+
+export type ProductItem = ItemBase & {
+  kind: "product_update"
+  product: string
+  upgradeTo: RemediationAction["upgradeTo"]
+  workarounds: WorkaroundEntry[]
+  workaroundsOmitted: number
+  workaroundsFailed: number
+}
+
+export type NoFixItem = ItemBase & {
+  kind: "no_fix"
+  fixStatus: string | null
+  workarounds: WorkaroundEntry[]
+  workaroundsOmitted: number
+  workaroundsFailed: number
+  /** OS packages nothing installed depends on, and packages no running process had loaded. Facts, not advice. */
+  notDependedOn: string[]
+  notInUse: string[]
+}
+
+export type WorkaroundEntry = { externalId: string; workarounds: Workaround[] }
+
+export type PlanItem = OsUpdateItem | DependencyItem | ProductItem | NoFixItem
+
+export type PlanDocument = {
+  asset: PlanAsset
+  generatedAt: Date
+  items: PlanItem[]
+  /** Checks over the whole plan: that every open alert is in it, once. */
+  checks: Check[]
+  /** Open alerts the plan covers. */
+  alertCount: number
+}
+
+// A package name or version that can go into a shell command as it is: what dpkg, rpm and apk
+// allow, and nothing a shell reads specially.
+const SAFE_TOKEN = /^[A-Za-z0-9][A-Za-z0-9.+_:~-]*$/
+
+export function isSafeToken(s: string): boolean {
+  return SAFE_TOKEN.test(s)
+}
+
+export function packageManagerOf(ecosystem: string): PackageManager | null {
+  if (ecosystem.startsWith("Debian:") || ecosystem.startsWith("Ubuntu:")) return "apt"
+  if (ecosystem.startsWith("Alpine:")) return "apk"
+  if (/^(Red Hat|AlmaLinux|Rocky Linux|Rocky|Oracle Linux|CentOS):/.test(ecosystem) || ecosystem === "oracle-linux") return "dnf"
+  return null
+}
+
+// Updating these takes a reboot to take effect.
+const KERNEL = /^(kernel(-core|-modules.*|-uek.*)?|linux-image-.+|linux-modules-.+|linux-(lts|virt|edge|rpi.*))$/
+// Debian and Ubuntu kernel metapackages: no ABI number in the name, and they pull the newest kernel.
+const APT_KERNEL_META = /^linux-(image-|headers-)?(amd64|arm64|armmp|686|686-pae|rt-amd64|rt-arm64|cloud-amd64|cloud-arm64|generic|generic-hwe-[\d.]+|virtual|lowlatency|aws|azure|gcp|oracle|kvm|raspi)$/
+// Loaded by nearly every process: restart everything that runs, or reboot.
+const WIDE = /^(glibc|glibc-common|libc6|libc-bin|musl|systemd|libsystemd0|openssl-libs|libssl\d.*|dbus.*)$/
+
+/** The upstream major version, past an epoch: "1:2.41-5" -> "2". */
+function majorOf(v: string): string | null {
+  return v.replace(/^\d+:/, "").match(/^v?(\d+)/)?.[1] ?? null
+}
+
+const TITLES: Record<PlanItem["kind"], (target: string) => string> = {
+  os_update: (t) => `Update ${t}`,
+  direct_upgrade: (t) => `Upgrade ${t}`,
+  via_direct: (t) => `Upgrade ${t} (brings in the vulnerable packages)`,
+  package_update: (t) => `Update ${t}`,
+  go_rebuild: () => "Rebuild with a newer Go",
+  product_update: (t) => `Update ${t}`,
+  no_fix: (t) => t,
+}
+
+function alertLine(a: PlanAlert): PlanAlertLine {
+  return {
+    externalId: a.externalId,
+    package: a.packageName,
+    version: a.packageVersion,
+    fixedVersion: a.fixedVersion,
+    severity: getAlertSeverityTier(a.severity, a.cvssScore),
+    cvssScore: a.cvssScore,
+    isKev: a.isKev,
+    summary: a.summary,
+  }
+}
+
+/** Checks every group of changes gets: the target covers every fix, the line it stays on, and versions that could not be compared. */
+function upgradeChecks(group: RemediationAction, alerts: PlanAlert[], flavor: VersionFlavor): Check[] {
+  const checks: Check[] = []
+  const short = alerts.filter((a) => {
+    const up = group.upgradeTo.find((u) => u.from === a.packageVersion && (group.kind !== "via_direct" || u.package === a.packageName))
+    return !up || !a.fixedVersion || compareVersions(up.version, a.fixedVersion, flavor) < 0
+  })
+  checks.push(short.length === 0
+    ? { level: "ok", text: "The target version is at or above the fixed version of every finding in this group." }
+    : { level: "attention", text: `The target version is below the fixed version of ${short.length} finding(s): ${short.map((a) => a.externalId).join(", ")}.` })
+
+  for (const u of group.upgradeTo) {
+    const from = majorOf(u.from)
+    const to = majorOf(u.version)
+    if (from && to && from !== to) {
+      checks.push({ level: "warning", text: `${u.package} goes from major version ${from} to ${to} (${u.from} to ${u.version}): check the release notes for breaking changes.` })
+    }
+  }
+  const approximate = alerts.filter((a) => a.approximateMatch)
+  if (approximate.length > 0) {
+    checks.push({ level: "warning", text: `${approximate.length} finding(s) were matched without a version comparison (the version could not be compared): ${approximate.map((a) => a.externalId).join(", ")}. Confirm they apply.` })
+  }
+  return checks
+}
+
+function osUpdateItem(group: RemediationAction, alerts: PlanAlert[], packages: PlanPackage[], asset: PlanAsset): OsUpdateItem {
+  const ecosystem = alerts[0]?.ecosystem ?? ""
+  const manager = packageManagerOf(ecosystem)
+  const flavor = versionFlavor(ecosystem)
+  const installed = packages.filter((p) => isOsEcosystem(p.ecosystem) && (p.sourcePackage ?? p.name) === group.target)
+  // An alert's own package always belongs, even when the inventory lost the link to its source.
+  for (const a of alerts) {
+    if (!installed.some((p) => p.name === a.packageName)) {
+      installed.push({ name: a.packageName, version: a.packageVersion, ecosystem: a.ecosystem, source: "", sourcePackage: a.sourcePackage, sourceVersion: null, direct: null, inUse: null, usedBy: [] })
+    }
+  }
+  const unique = [...new Map(installed.map((p) => [p.name, p])).values()].sort((a, b) => a.name.localeCompare(b.name))
+  const binaries = unique.filter((p) => isSafeToken(p.name)).map((p) => ({ name: p.name, version: p.version }))
+  const unsafeBinaries = unique.filter((p) => !isSafeToken(p.name)).map((p) => p.name)
+
+  const known = unique.some((p) => p.inUse !== null)
+  const services = [...new Set(unique.flatMap((p) => p.usedBy))].sort()
+  const reboot = unique.some((p) => KERNEL.test(p.name))
+  const wide = unique.filter((p) => WIDE.test(p.name)).map((p) => p.name)
+
+  const checks = upgradeChecks(group, alerts, flavor)
+  const image = asset.assetType === "docker_image"
+  if (!manager) checks.push({ level: "attention", text: `No package manager is known for the ecosystem "${ecosystem}": the commands are left out.` })
+  if (unsafeBinaries.length > 0) checks.push({ level: "attention", text: `Left out of the commands, as their names are not plain package names: ${unsafeBinaries.join(", ")}. Update them by hand.` })
+
+  // A Debian or Ubuntu kernel is fixed by a new package, which the metapackage brings in.
+  const aptKernel = manager === "apt" && reboot
+  const kernelMeta = aptKernel
+    ? [...new Set(packages.filter((p) => isOsEcosystem(p.ecosystem) && APT_KERNEL_META.test(p.name) && isSafeToken(p.name)).map((p) => p.name))].sort()
+    : []
+  const updatePackages = aptKernel ? kernelMeta : binaries.map((b) => b.name)
+  if (aptKernel) {
+    checks.push(kernelMeta.length > 0
+      ? { level: "ok", text: `The fixed kernel comes as a new package under a new name: the commands update the kernel metapackage (${kernelMeta.join(", ")}), which installs it.` }
+      : { level: "attention", text: "The fixed kernel comes as a new package under a new name, and no kernel metapackage (linux-image-amd64, linux-generic, ...) is installed to bring it in: install the newest kernel package by hand. The commands are left out." })
+  }
+  if (!image) {
+    if (reboot) {
+      checks.push({ level: "attention", text: "A kernel package is updated: the fix takes effect only after a reboot." })
+      checks.push({ level: "warning", text: `The old kernel stays installed after the reboot, and a scan still reports it until it is removed (${manager === "apt" ? "apt-get autoremove --purge" : manager === "dnf" ? "dnf remove --oldinstallonly" : "your package manager"}).` })
+    } else {
+      if (wide.length > 0) checks.push({ level: "warning", text: `${wide.join(", ")} is loaded by most processes: restart every service that runs, or reboot.` })
+      checks.push(known
+        ? { level: "ok", text: services.length > 0 ? `Services that had these packages loaded at the scan, to restart after the update: ${services.join(", ")}.` : "No running process had these packages loaded at the scan: no restart is known to be needed." }
+        : { level: "warning", text: "The SBOM does not say which processes use these packages (it was not collected as root on the running host): find the services to restart with needs-restarting (dnf) or needrestart (apt)." })
+    }
+  }
+
+  // Debian's fixed version is the source package's; its binaries can carry another version
+  // (an epoch, a binNMU "+b1"), so the check after the update compares the source version. Not
+  // for a kernel: the old package keeps its old version, and the new one runs only after a reboot.
+  const debSourceFix = manager === "apt" && !reboot && group.upgradeTo.length > 0 && group.upgradeTo.every((u) => isSafeToken(u.version))
+    ? group.upgradeTo.map((u) => u.version).reduce((a, b) => (compareVersions(a, b, "deb") >= 0 ? a : b))
+    : null
+
+  return {
+    kind: "os_update", key: group.key, section: "actions", title: TITLES.os_update(group.target),
+    alerts: alerts.map(alertLine), checks, image, manager, sourcePackage: group.target,
+    binaries, unsafeBinaries, upgradeTo: group.upgradeTo, debSourceFix, restart: { known, services }, reboot, updatePackages,
+  }
+}
+
+function q(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+/** Example commands for an upgrade, by the ecosystem's usual tool. Quoted: the names come from an SBOM. */
+export function dependencyCommandHints(kind: DependencyItem["kind"], ecosystem: string, upgradeTo: RemediationAction["upgradeTo"], roots: string[]): string[] {
+  if (kind === "go_rebuild") return upgradeTo.length > 0 ? [`# Rebuild the binaries with Go ${upgradeTo[0].version} or later`] : []
+  if (kind === "via_direct") {
+    return [`# Upgrade ${roots.join(", ")} to a release that depends on the fixed versions below, or pin them with your package manager's overrides (npm "overrides", pnpm "pnpm.overrides", yarn "resolutions").`]
+  }
+  return upgradeTo.map((u) => {
+    const p = u.package
+    const v = u.version
+    switch (ecosystem) {
+      case "npm": return `npm install ${q(`${p}@${v}`)}`
+      case "PyPI": return `pip install ${q(`${p}>=${v}`)}`
+      case "Go": return `go get ${q(`${p}@${v.startsWith("v") ? v : `v${v}`}`)}`
+      case "crates.io": return `cargo update -p ${q(p)} --precise ${q(v)}`
+      case "RubyGems": return `bundle update ${q(p)}  # with the Gemfile allowing ${v}`
+      case "Packagist": return `composer require ${q(`${p}:^${v}`)}`
+      case "NuGet": return `dotnet add package ${q(p)} --version ${q(v)}`
+      case "Maven": return `# Set ${p} to ${v} in pom.xml or build.gradle`
+      default: return `# Update ${p} to ${v}`
+    }
+  })
+}
+
+function dependencyItem(group: RemediationAction, alerts: PlanAlert[]): DependencyItem {
+  const kind = group.kind as DependencyItem["kind"]
+  const ecosystem = alerts[0]?.ecosystem ?? ""
+  return {
+    kind, key: group.key, section: "actions", title: TITLES[kind](group.target),
+    alerts: alerts.map(alertLine), checks: upgradeChecks(group, alerts, "generic"),
+    ecosystem, roots: group.roots, upgradeTo: group.upgradeTo,
+    commandHints: dependencyCommandHints(kind, ecosystem, group.upgradeTo, group.roots),
+  }
+}
+
+function workaroundEntries(alerts: PlanAlert[], found: GroupWorkarounds | undefined): WorkaroundEntry[] {
+  if (!found) return []
+  return alerts.filter((a) => found.byAlert.has(a.id)).map((a) => ({ externalId: a.externalId, workarounds: found.byAlert.get(a.id)! }))
+}
+
+function workaroundChecks(found: GroupWorkarounds | undefined, entries: WorkaroundEntry[]): Check[] {
+  const checks: Check[] = []
+  if (!found) return checks
+  const without = entries.filter((e) => e.workarounds.length === 0).length
+  if (without > 0) checks.push({ level: "warning", text: `${without} finding(s) have no published workaround.` })
+  if (found.omitted > 0) checks.push({ level: "warning", text: `The advisories of ${found.omitted} more finding(s) were not read here: see each alert in heretix-management.` })
+  if (found.failed > 0) checks.push({ level: "attention", text: `The advisories of ${found.failed} finding(s) could not be read from heretix-api: their workarounds are missing here.` })
+  return checks
+}
+
+function productItem(group: RemediationAction, alerts: PlanAlert[], found: GroupWorkarounds | undefined): ProductItem {
+  const workarounds = workaroundEntries(alerts, found)
+  return {
+    kind: "product_update", key: group.key, section: "actions", title: TITLES.product_update(group.target),
+    alerts: alerts.map(alertLine),
+    checks: [
+      ...upgradeChecks(group, alerts, "generic"),
+      ...workaroundChecks(found, workarounds),
+      { level: "attention", text: "The rollback procedure cannot be taken from the data: fill it in before the change is approved." },
+    ],
+    product: group.target, upgradeTo: group.upgradeTo, workarounds,
+    workaroundsOmitted: found?.omitted ?? 0, workaroundsFailed: found?.failed ?? 0,
+  }
+}
+
+function noFixItem(key: string, fixStatus: string | null, alerts: PlanAlert[], packages: PlanPackage[], found: GroupWorkarounds | undefined): NoFixItem {
+  const workarounds = workaroundEntries(alerts, found)
+  const pkgOf = (a: PlanAlert) => packages.find((p) => p.name === a.packageName && p.version === a.packageVersion)
+  const names = (keep: (p: PlanPackage, a: PlanAlert) => boolean) =>
+    [...new Set(alerts.flatMap((a) => { const p = pkgOf(a); return p && keep(p, a) ? [p.name] : [] }))].sort()
+  const label = fixStatusLabel(fixStatus) ?? "No fix status given"
+  return {
+    kind: "no_fix", key, section: "noFix", title: `No fix available: ${label}`,
+    alerts: alerts.map(alertLine), checks: workaroundChecks(found, workarounds),
+    fixStatus, workarounds, workaroundsOmitted: found?.omitted ?? 0, workaroundsFailed: found?.failed ?? 0,
+    notDependedOn: names((p, a) => p.direct === true && isOsEcosystem(a.ecosystem)),
+    notInUse: names((p) => p.inUse === false),
+  }
+}
+
+export type BuildPlanInput = {
+  asset: PlanAsset
+  plan: RemediationPlan
+  alerts: PlanAlert[]
+  packages: PlanPackage[]
+  /** By group key; only the groups whose advisories were read. */
+  workarounds: Map<string, GroupWorkarounds>
+  generatedAt: Date
+  /** One group only: its section and key. */
+  only?: { section: "actions" | "noFix"; key: string }
+}
+
+/** The plan as a document, most urgent group first, as on the Remediation tab. */
+export function buildPlanDocument(input: BuildPlanInput): PlanDocument {
+  const { asset, plan, alerts, packages, workarounds, generatedAt, only } = input
+  const byId = new Map(alerts.map((a) => [a.id, a]))
+  const groupAlerts = (ids: string[]) => ids.map((id) => byId.get(id)).filter((a): a is PlanAlert => !!a).sort(compareAlertUrgency)
+
+  const items: PlanItem[] = []
+  for (const group of plan.actions) {
+    if (only && (only.section !== "actions" || only.key !== group.key)) continue
+    const list = groupAlerts(group.alertIds)
+    if (group.kind === "os_update") items.push(osUpdateItem(group, list, packages, asset))
+    else if (group.kind === "product_update") items.push(productItem(group, list, workarounds.get(group.key)))
+    else items.push(dependencyItem(group, list))
+  }
+  for (const group of plan.noFix) {
+    if (only && (only.section !== "noFix" || only.key !== group.key)) continue
+    items.push(noFixItem(group.key, group.fixStatus, groupAlerts(group.alertIds), packages, workarounds.get(group.key)))
+  }
+
+  // Every alert the plan was built from is in exactly one item: nothing dropped, nothing twice.
+  const covered = new Map<string, number>()
+  for (const group of [...plan.actions, ...plan.noFix]) {
+    if (only && only.key !== group.key) continue
+    for (const id of group.alertIds) covered.set(id, (covered.get(id) ?? 0) + 1)
+  }
+  const expected = only ? covered.size : alerts.length
+  const twice = [...covered.values()].filter((n) => n > 1).length
+  const missing = only ? 0 : alerts.filter((a) => !covered.has(a.id)).length
+  const checks: Check[] = missing === 0 && twice === 0
+    ? [{ level: "ok", text: `All ${expected} open finding(s) are in exactly one step of this plan.` }]
+    : [{ level: "attention", text: `${missing} open finding(s) are in no step and ${twice} in more than one: the plan is incomplete, do not rely on it.` }]
+
+  return { asset, generatedAt, items, checks, alertCount: expected }
+}

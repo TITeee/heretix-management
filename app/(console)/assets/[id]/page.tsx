@@ -395,7 +395,7 @@ export default async function AssetDetailPage({
         </div>
         {/* The tab content sits in a card, as on Settings, so it reads apart from the page. */}
         <TabsContent value="remediation">
-          <Card><CardContent><RemediationTab assetId={id} /></CardContent></Card>
+          <Card><CardContent><RemediationTab assetId={id} isImage={asset.assetType === "docker_image"} /></CardContent></Card>
         </TabsContent>
         {hasRuntimeFacts && (
           <TabsContent value="services">
