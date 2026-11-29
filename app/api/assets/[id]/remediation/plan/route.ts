@@ -14,9 +14,8 @@ function fileSafe(s: string): string {
 /**
  * The asset's remediation plan as a work procedure (lib/remediation-plan.ts): `format=md` is the
  * Markdown plan for people, every step; `format=sh` the OS updates of a host as a shell script
- * that checks by default and never restarts anything. With `section` (actions or noFix) and `key`,
- * one group of the Remediation tab only. Generated from the asset's data by code, and recorded in
- * the audit log, like every export.
+ * that checks by default and never restarts anything. Generated from the asset's data by code,
+ * and recorded in the audit log, like every export.
  */
 export const GET = withApiErrorHandling("assets.remediation.plan", async (
   req: NextRequest,
@@ -31,18 +30,8 @@ export const GET = withApiErrorHandling("assets.remediation.plan", async (
   if (format !== "md" && format !== "sh") {
     return NextResponse.json({ error: 'format must be "md" or "sh"' }, { status: 400 })
   }
-  const section = search.get("section")
-  const key = search.get("key")
-  if ((section === null) !== (key === null) || (section !== null && section !== "actions" && section !== "noFix")) {
-    return NextResponse.json({ error: 'section ("actions" or "noFix") and key go together' }, { status: 400 })
-  }
-  const only = section !== null && key !== null ? { section: section as "actions" | "noFix", key } : undefined
-
-  const doc = await loadPlanDocument(id, only)
+  const doc = await loadPlanDocument(id)
   if (!doc) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
-  if (only && doc.items.length === 0) {
-    return NextResponse.json({ error: "This group has no open alerts any more: reload the page" }, { status: 404 })
-  }
   if (format === "sh" && doc.asset.assetType === "docker_image") {
     return NextResponse.json({ error: "An image is updated by building it again, not by a script on it: download the Markdown plan" }, { status: 400 })
   }
@@ -59,7 +48,7 @@ export const GET = withApiErrorHandling("assets.remediation.plan", async (
     userEmail: session.user.email,
     action: "remediation_plan_exported",
     target: doc.asset.name || doc.asset.hostname,
-    detail: `${format}: ${steps} step(s), ${doc.alertCount} finding(s)${only ? `; one group (${only.section})` : ""}`,
+    detail: `${format}: ${steps} step(s), ${doc.alertCount} finding(s)`,
   })
 
   const name = `remediation-${fileSafe(doc.asset.hostname)}-${doc.generatedAt.toISOString().slice(0, 10)}.${format}`

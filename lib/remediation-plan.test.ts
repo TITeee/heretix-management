@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { buildRemediationPlan } from "./remediation"
-import { buildPlanDocument, dependencyCommandHints, isSafeToken, type OsUpdateItem, type PlanAlert, type PlanAsset, type PlanPackage } from "./remediation-plan"
+import { buildPlanDocument, isSafeToken, type OsUpdateItem, type PlanAlert, type PlanAsset, type PlanPackage } from "./remediation-plan"
 import { renderPlanMarkdown, mdFence, mdText } from "./remediation-plan-md"
 import { renderPlanScript } from "./remediation-plan-sh"
 
@@ -102,43 +102,60 @@ describe("buildPlanDocument: OS update", () => {
 })
 
 describe("buildPlanDocument: other groups", () => {
-  it("makes a dependency upgrade with an example command, quoted", () => {
+  it("lists the versions a dependency must reach, with no command to adapt", () => {
     const a = [alert({ packageName: "lodash", packageVersion: "4.17.20", ecosystem: "npm", sourcePackage: null, fixedVersion: "4.17.21" })]
     const d = doc(a, [pkg({ name: "lodash", version: "4.17.20", ecosystem: "npm", sourcePackage: null, direct: true })])
-    expect(d.items[0]).toMatchObject({ kind: "direct_upgrade", commandHints: ["npm install 'lodash@4.17.21'"] })
-    expect(dependencyCommandHints("direct_upgrade", "crates.io", [{ package: "serde", from: "1.0.1", version: "1.0.2" }], [])).toEqual(["cargo update -p 'serde' --precise '1.0.2'"])
+    expect(d.items[0]).toMatchObject({ kind: "direct_upgrade", upgradeTo: [{ package: "lodash", from: "4.17.20", version: "4.17.21" }] })
+    const md = renderPlanMarkdown(d)
+    expect(md).toContain("lodash: 4.17.20 to **4.17.21** or later")
+    expect(md).not.toContain("npm install")
   })
 
-  it("drafts a product change with the workarounds verbatim and the rollback left to fill in", () => {
+  it("gives a product its target and its workarounds verbatim, with nothing left to fill in", () => {
     const a = [alert({ packageName: "FortiOS", packageVersion: "7.2.5", ecosystem: "", sourcePackage: null, fixedVersion: "7.2.8" })]
     const packages = [pkg({ name: "FortiOS", version: "7.2.5", ecosystem: "", source: "manual", sourcePackage: null })]
     const plan = buildRemediationPlan(a, packages.map((p) => ({ ...p, deps: [] })))
     const key = plan.actions[0].key
     const workarounds = new Map([[key, { byAlert: new Map([[a[0].id, [{ text: "Disable SSL-VPN.\n```\nrm", sources: ["fortinet FG-IR-26-001"] }]]]), omitted: 3, failed: 0 }]])
     const d = buildPlanDocument({ asset: host, plan, alerts: a, packages, workarounds, generatedAt: now })
-    expect(d.items[0]).toMatchObject({ kind: "product_update", workaroundsOmitted: 3 })
-    expect(d.items[0].checks.some((c) => c.text.includes("rollback"))).toBe(true)
+    expect(d.items[0].kind).toBe("product_update")
+    expect(d.items[0].checks.some((c) => c.text.includes("3 more finding(s) were not read"))).toBe(true)
     const md = renderPlanMarkdown(d)
-    expect(md).toContain("| Rollback | (to fill in")
+    expect(md).not.toContain("to fill in")
+    expect(md).toContain("FortiOS: 7.2.5 to **7.2.8** or later")
     // The workaround's own fence cannot close the block it is shown in.
     expect(md).toContain("````text\nDisable SSL-VPN.\n```\nrm\n````")
+  })
+
+  it("writes a workaround the vendor gives for many findings once, after the specific ones", () => {
+    const stock = "Mitigation for this issue is either not available or the currently available options do not meet the Red Hat Product Security criteria."
+    const a = [
+      alert({ fixedVersion: null, fixStatus: "deferred", externalId: "CVE-2026-9001", isKev: true }),
+      alert({ fixedVersion: null, fixStatus: "deferred", externalId: "CVE-2026-9002" }),
+      alert({ fixedVersion: null, fixStatus: "deferred", externalId: "CVE-2026-9003" }),
+    ]
+    const plan = buildRemediationPlan(a, [{ ...pkg({}), deps: [] }])
+    const vex = ["Red Hat VEX"]
+    const byAlert = new Map([
+      [a[0].id, [{ text: stock, sources: vex }]],
+      [a[1].id, [{ text: stock, sources: vex }]],
+      [a[2].id, [{ text: "Do not load untrusted web content.", sources: vex }]],
+    ])
+    const d = buildPlanDocument({ asset: host, plan, alerts: a, packages: [pkg({})], workarounds: new Map([[plan.noFix[0].key, { byAlert, omitted: 0, failed: 0 }]]), generatedAt: now })
+    const item = d.items[0]
+    expect(item.kind === "no_fix" && item.workarounds).toEqual([
+      { text: "Do not load untrusted web content.", sources: vex, findings: ["CVE-2026-9003"] },
+      { text: stock, sources: vex, findings: ["CVE-2026-9001", "CVE-2026-9002"] },
+    ])
+    const md = renderPlanMarkdown(d)
+    expect(md.split(stock)).toHaveLength(2)
+    expect(md).toContain("for 2 finding(s): CVE-2026-9001, CVE-2026-9002")
   })
 
   it("lists the no-fix findings with the facts about their packages", () => {
     const a = [alert({ fixedVersion: null, fixStatus: "will_not_fix", packageName: "libtiff6", sourcePackage: "tiff" })]
     const d = doc(a, [pkg({ name: "libtiff6", sourcePackage: "tiff", direct: true, inUse: false })])
     expect(d.items[0]).toMatchObject({ kind: "no_fix", title: "No fix available: Will not fix", notDependedOn: ["libtiff6"], notInUse: ["libtiff6"] })
-  })
-
-  it("covers one group alone when asked", () => {
-    const a = [alert({}), alert({ packageName: "lodash", packageVersion: "4.17.20", ecosystem: "npm", sourcePackage: null, fixedVersion: "4.17.21" })]
-    const packages = [pkg({}), pkg({ name: "lodash", version: "4.17.20", ecosystem: "npm", sourcePackage: null, direct: true })]
-    const plan = buildRemediationPlan(a, packages.map((p) => ({ ...p, deps: [] })))
-    const key = plan.actions.find((g) => g.kind === "direct_upgrade")!.key
-    const d = buildPlanDocument({ asset: host, plan, alerts: a, packages, workarounds: new Map(), generatedAt: now, only: { section: "actions", key } })
-    expect(d.items.map((i) => i.kind)).toEqual(["direct_upgrade"])
-    expect(d.alertCount).toBe(1)
-    expect(d.checks[0].level).toBe("ok")
   })
 })
 
@@ -160,10 +177,25 @@ describe("renderPlanMarkdown", () => {
     expect(md).not.toContain("—")
   })
 
-  it("tells an image to be rebuilt rather than updated in place", () => {
-    const md = renderPlanMarkdown(doc([alert({})], [pkg({})], { ...host, assetType: "docker_image" }))
-    expect(md).toContain("docker build --pull --no-cache")
-    expect(md).toContain("RUN apt-get update && apt-get install -y --only-upgrade libssl3")
+  it("numbers only what a rebuild of an image does not fix", () => {
+    const a = [alert({}), alert({ packageName: "lodash", packageVersion: "4.17.20", ecosystem: "npm", sourcePackage: null, fixedVersion: "4.17.21" })]
+    const md = renderPlanMarkdown(doc(a, [pkg({}), pkg({ name: "lodash", version: "4.17.20", ecosystem: "npm", sourcePackage: null, direct: true })], { ...host, assetType: "docker_image" }))
+    expect(md).toContain("## 1. Upgrade lodash")
+    expect(md).not.toContain("## 2.")
+  })
+
+  it("tells an image to be rebuilt, once for all its OS packages, rather than updated in place", () => {
+    const a = [alert({}), alert({ packageName: "libc6", sourcePackage: "glibc", packageVersion: "2.36-9+deb12u7", fixedVersion: "2.36-9+deb12u8" })]
+    const md = renderPlanMarkdown(doc(a, [pkg({}), pkg({ name: "libc6", sourcePackage: "glibc", version: "2.36-9+deb12u7" })], { ...host, assetType: "docker_image" }))
+    expect(md.match(/^## Rebuild the image$/gm)).toHaveLength(1)
+    expect(md.split("docker build --pull --no-cache")).toHaveLength(2)
+    // The source packages are rows of the rebuild, not steps of their own.
+    expect(md).toContain("| openssl | libssl3 | 3.0.11-1~deb12u2 | **3.0.15-1~deb12u1** | 1 |")
+    expect(md).toContain("| glibc | libc6 | 2.36-9+deb12u7 | **2.36-9+deb12u8** | 1 |")
+    expect(md).not.toMatch(/^## \d+\. Update /m)
+    expect(md).toContain("Every target is at or above the fixed version of its findings.")
+    expect(md).toContain("heretix cannot tell whether the newest base already has these fixes")
+    expect(md).not.toContain("RUN ")
     expect(md).not.toContain("apt-get install --only-upgrade --simulate")
   })
 })

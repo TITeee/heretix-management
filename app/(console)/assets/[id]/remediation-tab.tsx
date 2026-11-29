@@ -87,23 +87,17 @@ function KevBadge({ count }: { count: number }) {
   )
 }
 
-/**
- * A remediation plan as a file (GET /api/assets/[id]/remediation/plan): the Markdown procedure,
- * or a host's OS updates as a script. For one group when section and key are given.
- */
-function planUrl(assetId: string, format: "md" | "sh", group?: { section: "actions" | "noFix"; key: string }): string {
-  const q = new URLSearchParams({ format, ...(group && { section: group.section, key: group.key }) })
-  return `/api/assets/${assetId}/remediation/plan?${q}`
+/** The asset's remediation plan as a file (GET /api/assets/[id]/remediation/plan): the Markdown procedure, or a host's OS updates as a script. */
+function planUrl(assetId: string, format: "md" | "sh"): string {
+  return `/api/assets/${assetId}/remediation/plan?format=${format}`
 }
 
-// A download link drawn as a small outline button, the size of the Accept button beside it; the
-// browser saves the file the route names.
+// A download link drawn as a small outline button; the browser saves the file the route names.
 function PlanLink({ href, children, title }: { href: string; children: React.ReactNode; title: string }) {
   return (
     <a
       href={href}
       title={title}
-      onClick={(e) => e.stopPropagation()}
       className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0")}
     >
       <Download className="h-3.5 w-3.5" />
@@ -253,31 +247,26 @@ function ActionRow({ assetId, section, action, version, onSelect }: {
   const [expanded, setExpanded] = useState(false)
   return (
     <div className="rounded-md border px-4 py-3">
-      <div className="flex items-start gap-3">
-        <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{actionTitle(action)}</span>
-              <Badge variant="outline" className="text-xs font-normal">{KIND_LABELS[action.kind]}</Badge>
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {action.kind === "via_direct" && <>Vulnerable: {action.packages.join(", ")}. </>}
-              {/* Same treatment as "Fixed in" in the alert detail panel. One version to go to: the
-                  highest of the fixed versions, which the per-alert list below breaks down. */}
-              <UpgradeTo targets={action.upgradeTo} />
-            </div>
+      <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => setExpanded((v) => !v)}>
+        {expanded ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{actionTitle(action)}</span>
+            <Badge variant="outline" className="text-xs font-normal">{KIND_LABELS[action.kind]}</Badge>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <KevBadge count={action.kev} />
-            <SeverityCountBadges counts={action.severities} />
-            <span className="w-16 text-right text-sm tabular-nums">{action.count} {action.count === 1 ? "alert" : "alerts"}</span>
+          <div className="text-xs text-muted-foreground">
+            {action.kind === "via_direct" && <>Vulnerable: {action.packages.join(", ")}. </>}
+            {/* Same treatment as "Fixed in" in the alert detail panel. One version to go to: the
+                highest of the fixed versions, which the per-alert list below breaks down. */}
+            <UpgradeTo targets={action.upgradeTo} />
           </div>
-        </button>
-        {section === "actions" && (
-          <PlanLink href={planUrl(assetId, "md", { section: "actions", key: action.key })} title="This change as a work procedure (Markdown, beta)">Plan</PlanLink>
-        )}
-      </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <KevBadge count={action.kev} />
+          <SeverityCountBadges counts={action.severities} />
+          <span className="w-16 text-right text-sm tabular-nums">{action.count} {action.count === 1 ? "alert" : "alerts"}</span>
+        </div>
+      </button>
       {expanded && <AlertList assetId={assetId} section={section} groupKey={action.key} total={action.count} version={version} onSelect={onSelect} />}
     </div>
   )
@@ -391,7 +380,6 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
             <span className="w-16 text-right text-sm tabular-nums">{group.count} {group.count === 1 ? "alert" : "alerts"}</span>
           </div>
         </button>
-        <PlanLink href={planUrl(assetId, "md", { section: "noFix", key: group.key })} title="These findings as a checklist with their workarounds (Markdown, beta)">Plan</PlanLink>
         <Button size="sm" onClick={() => setAccepting(true)}>Accept</Button>
       </div>
       {expanded && <AlertList assetId={assetId} section="noFix" groupKey={group.key} total={group.count} version={version} onSelect={onSelect} />}

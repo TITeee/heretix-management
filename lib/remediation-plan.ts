@@ -120,31 +120,31 @@ export type DependencyItem = ItemBase & {
   ecosystem: string
   roots: string[]
   upgradeTo: RemediationAction["upgradeTo"]
-  /** Example commands, one per upgrade, for the ecosystem's usual tool; none when there is no usual one. */
-  commandHints: string[]
 }
 
 export type ProductItem = ItemBase & {
   kind: "product_update"
   product: string
   upgradeTo: RemediationAction["upgradeTo"]
-  workarounds: WorkaroundEntry[]
-  workaroundsOmitted: number
-  workaroundsFailed: number
+  workarounds: WorkaroundGroup[]
 }
 
 export type NoFixItem = ItemBase & {
   kind: "no_fix"
   fixStatus: string | null
-  workarounds: WorkaroundEntry[]
-  workaroundsOmitted: number
-  workaroundsFailed: number
+  workarounds: WorkaroundGroup[]
   /** OS packages nothing installed depends on, and packages no running process had loaded. Facts, not advice. */
   notDependedOn: string[]
   notInUse: string[]
 }
 
-export type WorkaroundEntry = { externalId: string; workarounds: Workaround[] }
+/**
+ * One workaround text and the findings it is given for. A vendor writes the same text for many
+ * CVEs, above all "no mitigation is available" (more than half of Red Hat VEX's), and listing it
+ * once per finding buried the few that say what to do: each text is written once, with its
+ * findings, the ones for the fewest findings (the specific ones) first.
+ */
+export type WorkaroundGroup = { text: string; sources: string[]; findings: string[] }
 
 export type PlanItem = OsUpdateItem | DependencyItem | ProductItem | NoFixItem
 
@@ -295,33 +295,6 @@ function osUpdateItem(group: RemediationAction, alerts: PlanAlert[], packages: P
   }
 }
 
-function q(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`
-}
-
-/** Example commands for an upgrade, by the ecosystem's usual tool. Quoted: the names come from an SBOM. */
-export function dependencyCommandHints(kind: DependencyItem["kind"], ecosystem: string, upgradeTo: RemediationAction["upgradeTo"], roots: string[]): string[] {
-  if (kind === "go_rebuild") return upgradeTo.length > 0 ? [`# Rebuild the binaries with Go ${upgradeTo[0].version} or later`] : []
-  if (kind === "via_direct") {
-    return [`# Upgrade ${roots.join(", ")} to a release that depends on the fixed versions below, or pin them with your package manager's overrides (npm "overrides", pnpm "pnpm.overrides", yarn "resolutions").`]
-  }
-  return upgradeTo.map((u) => {
-    const p = u.package
-    const v = u.version
-    switch (ecosystem) {
-      case "npm": return `npm install ${q(`${p}@${v}`)}`
-      case "PyPI": return `pip install ${q(`${p}>=${v}`)}`
-      case "Go": return `go get ${q(`${p}@${v.startsWith("v") ? v : `v${v}`}`)}`
-      case "crates.io": return `cargo update -p ${q(p)} --precise ${q(v)}`
-      case "RubyGems": return `bundle update ${q(p)}  # with the Gemfile allowing ${v}`
-      case "Packagist": return `composer require ${q(`${p}:^${v}`)}`
-      case "NuGet": return `dotnet add package ${q(p)} --version ${q(v)}`
-      case "Maven": return `# Set ${p} to ${v} in pom.xml or build.gradle`
-      default: return `# Update ${p} to ${v}`
-    }
-  })
-}
-
 function dependencyItem(group: RemediationAction, alerts: PlanAlert[]): DependencyItem {
   const kind = group.kind as DependencyItem["kind"]
   const ecosystem = alerts[0]?.ecosystem ?? ""
@@ -329,19 +302,29 @@ function dependencyItem(group: RemediationAction, alerts: PlanAlert[]): Dependen
     kind, key: group.key, section: "actions", title: TITLES[kind](group.target),
     alerts: alerts.map(alertLine), checks: upgradeChecks(group, alerts, "generic"),
     ecosystem, roots: group.roots, upgradeTo: group.upgradeTo,
-    commandHints: dependencyCommandHints(kind, ecosystem, group.upgradeTo, group.roots),
   }
 }
 
-function workaroundEntries(alerts: PlanAlert[], found: GroupWorkarounds | undefined): WorkaroundEntry[] {
+/** The group's workarounds by text, each with its findings and sources; the specific ones first. */
+function groupWorkarounds(alerts: PlanAlert[], found: GroupWorkarounds | undefined): WorkaroundGroup[] {
   if (!found) return []
-  return alerts.filter((a) => found.byAlert.has(a.id)).map((a) => ({ externalId: a.externalId, workarounds: found.byAlert.get(a.id)! }))
+  const byText = new Map<string, WorkaroundGroup>()
+  for (const a of alerts) {
+    for (const w of found.byAlert.get(a.id) ?? []) {
+      let g = byText.get(w.text)
+      if (!g) byText.set(w.text, (g = { text: w.text, sources: [], findings: [] }))
+      for (const s of w.sources) if (!g.sources.includes(s)) g.sources.push(s)
+      if (!g.findings.includes(a.externalId)) g.findings.push(a.externalId)
+    }
+  }
+  // Stable: among texts for as many findings, the order of the most urgent finding.
+  return [...byText.values()].sort((x, y) => x.findings.length - y.findings.length)
 }
 
-function workaroundChecks(found: GroupWorkarounds | undefined, entries: WorkaroundEntry[]): Check[] {
+function workaroundChecks(alerts: PlanAlert[], found: GroupWorkarounds | undefined): Check[] {
   const checks: Check[] = []
   if (!found) return checks
-  const without = entries.filter((e) => e.workarounds.length === 0).length
+  const without = alerts.filter((a) => found.byAlert.get(a.id)?.length === 0).length
   if (without > 0) checks.push({ level: "warning", text: `${without} finding(s) have no published workaround.` })
   if (found.omitted > 0) checks.push({ level: "warning", text: `The advisories of ${found.omitted} more finding(s) were not read here: see each alert in heretix-management.` })
   if (found.failed > 0) checks.push({ level: "attention", text: `The advisories of ${found.failed} finding(s) could not be read from heretix-api: their workarounds are missing here.` })
@@ -349,30 +332,23 @@ function workaroundChecks(found: GroupWorkarounds | undefined, entries: Workarou
 }
 
 function productItem(group: RemediationAction, alerts: PlanAlert[], found: GroupWorkarounds | undefined): ProductItem {
-  const workarounds = workaroundEntries(alerts, found)
   return {
     kind: "product_update", key: group.key, section: "actions", title: TITLES.product_update(group.target),
     alerts: alerts.map(alertLine),
-    checks: [
-      ...upgradeChecks(group, alerts, "generic"),
-      ...workaroundChecks(found, workarounds),
-      { level: "attention", text: "The rollback procedure cannot be taken from the data: fill it in before the change is approved." },
-    ],
-    product: group.target, upgradeTo: group.upgradeTo, workarounds,
-    workaroundsOmitted: found?.omitted ?? 0, workaroundsFailed: found?.failed ?? 0,
+    checks: [...upgradeChecks(group, alerts, "generic"), ...workaroundChecks(alerts, found)],
+    product: group.target, upgradeTo: group.upgradeTo, workarounds: groupWorkarounds(alerts, found),
   }
 }
 
 function noFixItem(key: string, fixStatus: string | null, alerts: PlanAlert[], packages: PlanPackage[], found: GroupWorkarounds | undefined): NoFixItem {
-  const workarounds = workaroundEntries(alerts, found)
   const pkgOf = (a: PlanAlert) => packages.find((p) => p.name === a.packageName && p.version === a.packageVersion)
   const names = (keep: (p: PlanPackage, a: PlanAlert) => boolean) =>
     [...new Set(alerts.flatMap((a) => { const p = pkgOf(a); return p && keep(p, a) ? [p.name] : [] }))].sort()
   const label = fixStatusLabel(fixStatus) ?? "No fix status given"
   return {
     kind: "no_fix", key, section: "noFix", title: `No fix available: ${label}`,
-    alerts: alerts.map(alertLine), checks: workaroundChecks(found, workarounds),
-    fixStatus, workarounds, workaroundsOmitted: found?.omitted ?? 0, workaroundsFailed: found?.failed ?? 0,
+    alerts: alerts.map(alertLine), checks: workaroundChecks(alerts, found),
+    fixStatus, workarounds: groupWorkarounds(alerts, found),
     notDependedOn: names((p, a) => p.direct === true && isOsEcosystem(a.ecosystem)),
     notInUse: names((p) => p.inUse === false),
   }
@@ -386,38 +362,33 @@ export type BuildPlanInput = {
   /** By group key; only the groups whose advisories were read. */
   workarounds: Map<string, GroupWorkarounds>
   generatedAt: Date
-  /** One group only: its section and key. */
-  only?: { section: "actions" | "noFix"; key: string }
 }
 
 /** The plan as a document, most urgent group first, as on the Remediation tab. */
 export function buildPlanDocument(input: BuildPlanInput): PlanDocument {
-  const { asset, plan, alerts, packages, workarounds, generatedAt, only } = input
+  const { asset, plan, alerts, packages, workarounds, generatedAt } = input
   const byId = new Map(alerts.map((a) => [a.id, a]))
   const groupAlerts = (ids: string[]) => ids.map((id) => byId.get(id)).filter((a): a is PlanAlert => !!a).sort(compareAlertUrgency)
 
   const items: PlanItem[] = []
   for (const group of plan.actions) {
-    if (only && (only.section !== "actions" || only.key !== group.key)) continue
     const list = groupAlerts(group.alertIds)
     if (group.kind === "os_update") items.push(osUpdateItem(group, list, packages, asset))
     else if (group.kind === "product_update") items.push(productItem(group, list, workarounds.get(group.key)))
     else items.push(dependencyItem(group, list))
   }
   for (const group of plan.noFix) {
-    if (only && (only.section !== "noFix" || only.key !== group.key)) continue
     items.push(noFixItem(group.key, group.fixStatus, groupAlerts(group.alertIds), packages, workarounds.get(group.key)))
   }
 
   // Every alert the plan was built from is in exactly one item: nothing dropped, nothing twice.
   const covered = new Map<string, number>()
   for (const group of [...plan.actions, ...plan.noFix]) {
-    if (only && only.key !== group.key) continue
     for (const id of group.alertIds) covered.set(id, (covered.get(id) ?? 0) + 1)
   }
-  const expected = only ? covered.size : alerts.length
+  const expected = alerts.length
   const twice = [...covered.values()].filter((n) => n > 1).length
-  const missing = only ? 0 : alerts.filter((a) => !covered.has(a.id)).length
+  const missing = alerts.filter((a) => !covered.has(a.id)).length
   const checks: Check[] = missing === 0 && twice === 0
     ? [{ level: "ok", text: `All ${expected} open finding(s) are in exactly one step of this plan.` }]
     : [{ level: "attention", text: `${missing} open finding(s) are in no step and ${twice} in more than one: the plan is incomplete, do not rely on it.` }]

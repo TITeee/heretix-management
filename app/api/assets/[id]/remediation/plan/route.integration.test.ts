@@ -92,23 +92,12 @@ describe("GET /api/assets/[id]/remediation/plan", () => {
     expect(res.status).toBe(400)
     expect((await res.json()).error).toContain("No OS package update")
     const md = await (await GET(request(asset.id, { format: "md" }), params(asset.id))).text()
-    expect(md).toContain("Change request draft")
+    expect(md).toContain("FortiOS: 7.2.5 to **7.2.8** or later")
   })
 
-  it("writes one group when asked, and says when it is gone", async () => {
-    const asset = await setup()
-    const md = await (await GET(request(asset.id, { format: "md", section: "noFix", key: "deferred" }), params(asset.id))).text()
-    expect(md).toContain("No fix available: Fix deferred")
-    expect(md).not.toContain("Update openssh")
-
-    const gone = await GET(request(asset.id, { format: "md", section: "noFix", key: "will_not_fix" }), params(asset.id))
-    expect(gone.status).toBe(404)
-  })
-
-  it("refuses an unknown format, a section without a key, and an unknown asset", async () => {
+  it("refuses an unknown format and an unknown asset", async () => {
     const asset = await setup()
     expect((await GET(request(asset.id, { format: "pdf" }), params(asset.id))).status).toBe(400)
-    expect((await GET(request(asset.id, { format: "md", section: "noFix" }), params(asset.id))).status).toBe(400)
     expect((await GET(request("nope", { format: "md" }), params("nope"))).status).toBe(404)
   })
 })

@@ -108,15 +108,17 @@ Changes are ordered with KEV first, then by the worst severity, then by the numb
 
 ### Exporting the plan *(Beta)*
 
-The groups can be taken away as a work procedure, for the people who make the change and approve it. The export is in beta: the plans, their files and the script are new, so check each step against the asset before relying on it. **Export plan (Markdown)** at the top writes the whole plan; **Plan** on a group writes that group alone. On a host with OS packages to update, **Export OS update script** writes those updates as one shell script; an appliance or a product registered by hand gets none, since it is updated by its vendor's own means. Everything in them is generated from the asset's data by code: nothing is written by a model, and heretix runs none of it. Each export is recorded in the audit log.
+The groups can be taken away as a work procedure, for the people who make the change and approve it. The export is in beta: the plans, their files and the script are new, so check each step against the asset before relying on it. **Export plan (Markdown)** at the top writes the whole plan. On a host with OS packages to update, **Export OS update script** writes those updates as one shell script; an appliance or a product registered by hand gets none, since it is updated by its vendor's own means. Everything in them is generated from the asset's data by code: nothing is written by a model, and heretix runs none of it. Each export is recorded in the audit log.
 
 | Group | In the plan |
 |---|---|
 | Update an OS package, on a host | Every installed binary of the source package, updated together: a check that changes nothing, the update, a check of the versions afterwards, and the services to restart (those that had the packages loaded at the scan, when heretix-cli collected as root) |
-| Update an OS package, on an image | Building the image again on the newest base, with a Dockerfile line to update the packages until the base has the fix |
-| Dependencies and Go | The versions to reach, with an example command for the ecosystem's usual tool, to make in the project that builds the asset |
-| Update a product | A change request draft: product, installed and target versions, the findings, and the workarounds verbatim with their sources. The rollback, the change window and the owner are left to fill in |
-| No fix available | A checklist with each finding's workarounds, verbatim, and the facts about the package (nothing depends on it, nothing had it loaded) |
+| Update an OS package, on an image | One step for all of them: build the image again on the newest base without the layer cache (`docker build --pull --no-cache`), after updating any pin in the Dockerfile, then scan it. heretix cannot tell whether the newest base has the fixes, so the scan is the check. The source packages are a table inside that step, with their targets, and the numbered steps are only what a rebuild does not fix (dependencies, no-fix findings) |
+| Dependencies and Go | The versions to reach, to change in the project that builds the asset |
+| Update a product | The target versions, to install with the vendor's own means, and the workarounds until then |
+| No fix available | The vendor's fix status, the workarounds, and the facts about the package (nothing depends on it, nothing had it loaded) |
+
+Workarounds are written verbatim with their sources, each text once with the findings it is given for, the specific ones first. A vendor writes the same text for many CVEs (more than half of Red Hat VEX's say that no mitigation is available), which listed once per finding buried the few that say what to do.
 
 Versions are not pinned in the commands: a Debian or Ubuntu fixed version is the source package's, which a binary need not carry (an epoch, a binNMU `+b1`), so the update takes the distribution's newest build, and the check afterwards compares the **source** version with dpkg. On RHEL-family and Alpine hosts the versions are listed, and the scan that follows is the check. A Debian or Ubuntu kernel is updated through its metapackage (`linux-image-amd64`, `linux-generic`), since a fixed kernel comes as a new package under a new name; a kernel needs a reboot, and the old one is reported until it is removed.
 

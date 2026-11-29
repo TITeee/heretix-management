@@ -77,12 +77,8 @@ export async function readWorkarounds(
   return out
 }
 
-/** The plan of an asset, or of one of its groups; null when the asset does not exist. */
-export async function loadPlanDocument(
-  assetId: string,
-  only?: { section: "actions" | "noFix"; key: string },
-  fetcher: DetailFetcher = fetchDetail,
-): Promise<PlanDocument | null> {
+/** The plan of an asset; null when the asset does not exist. */
+export async function loadPlanDocument(assetId: string, fetcher: DetailFetcher = fetchDetail): Promise<PlanDocument | null> {
   const asset = await prisma.asset.findUnique({
     where: { id: assetId },
     select: { name: true, hostname: true, assetType: true, osName: true, scannedAt: true, sbomTool: true },
@@ -109,11 +105,8 @@ export async function loadPlanDocument(
 
   const plan = buildRemediationPlan(alerts, packages)
   const byId = new Map(alerts.map((a) => [a.id, a]))
-  const needWorkarounds = [
-    ...plan.actions.filter((g) => g.kind === "product_update" && (!only || (only.section === "actions" && only.key === g.key))),
-    ...plan.noFix.filter((g) => !only || (only.section === "noFix" && only.key === g.key)),
-  ]
+  const needWorkarounds = [...plan.actions.filter((g) => g.kind === "product_update"), ...plan.noFix]
   const workarounds = await readWorkarounds(needWorkarounds, byId, fetcher)
 
-  return buildPlanDocument({ asset, plan, alerts, packages, workarounds, generatedAt: new Date(), only })
+  return buildPlanDocument({ asset, plan, alerts, packages, workarounds, generatedAt: new Date() })
 }

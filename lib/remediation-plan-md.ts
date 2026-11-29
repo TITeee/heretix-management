@@ -6,7 +6,7 @@
  * it cannot turn into markup or HTML, and a workaround goes into a fenced block, verbatim.
  */
 import { osCommands, printable, shQuote } from "@/lib/remediation-plan-commands"
-import type { Check, DependencyItem, NoFixItem, OsUpdateItem, PlanAlertLine, PlanDocument, PlanItem, ProductItem, WorkaroundEntry } from "@/lib/remediation-plan"
+import type { Check, DependencyItem, NoFixItem, OsUpdateItem, PlanAlertLine, PlanDocument, PlanItem, ProductItem, WorkaroundGroup } from "@/lib/remediation-plan"
 
 const LEVEL: Record<Check["level"], string> = { ok: "OK", warning: "Warning", attention: "Needs attention" }
 const TIER: Record<PlanAlertLine["severity"], string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "Unknown" }
@@ -60,31 +60,18 @@ function upgrades(item: { upgradeTo: { package: string; from: string; version: s
   return item.upgradeTo.map((u) => `- ${mdText(u.package)}: ${mdText(u.from)} to **${mdText(u.version)}** or later`).join("\n")
 }
 
-function workarounds(entries: WorkaroundEntry[]): string {
-  if (entries.length === 0) return "No advisory was read for these findings."
-  return entries.map((e) => {
-    if (e.workarounds.length === 0) return `**${mdText(e.externalId)}**: no published workaround.`
-    return e.workarounds.map((w) => `**${mdText(e.externalId)}**, from ${mdText(w.sources.join(", "))}:\n\n${mdFence(w.text, "text")}`).join("\n\n")
-  }).join("\n\n")
+/** Each workaround text once, verbatim, with its sources and the findings it is given for. */
+function workarounds(groups: WorkaroundGroup[]): string {
+  if (groups.length === 0) return "Workarounds: none published for these findings."
+  return "Workarounds, verbatim from the advisories, each with the findings it is given for:\n\n" + groups.map((g) =>
+    `From ${mdText(g.sources.join(", "))}, for ${g.findings.length} finding(s): ${g.findings.map(mdText).join(", ")}\n\n${mdFence(g.text, "text")}`,
+  ).join("\n\n")
 }
 
 function osUpdate(item: OsUpdateItem): string {
   const out: string[] = []
   out.push(`Packages built from **${mdText(item.sourcePackage)}** on this asset, updated together: ${item.binaries.map((b) => `${mdText(b.name)} ${mdText(b.version)}`).join(", ") || "none"}.`)
   out.push(`Target: the fixed version of the source package ${mdText(item.sourcePackage)}, from the distribution's newest build:\n\n` + item.upgradeTo.map((u) => `- ${mdText(u.from)} to **${mdText(u.version)}** or later`).join("\n"))
-  if (item.image) {
-    out.push([
-      "**This is a container image: update it by building it again, not inside a running container.**",
-      "",
-      "1. Rebuild on the newest base image: `docker build --pull --no-cache ...`.",
-      "2. If the base image has no fixed build yet, update the packages in the Dockerfile for now:",
-      "",
-      mdFence(imageLine(item) ?? "# No package manager is known for this image", "dockerfile"),
-      "",
-      "3. Scan the new image (see Verify).",
-    ].join("\n"))
-    return out.join("\n\n")
-  }
   const cmd = osCommands(item)
   if (cmd) {
     out.push("1. Check what would change (changes nothing):\n\n" + mdFence(cmd.check.join("\n"), "sh"))
@@ -102,15 +89,47 @@ function osUpdate(item: OsUpdateItem): string {
   return out.join("\n\n")
 }
 
-function imageLine(item: OsUpdateItem): string | null {
-  const pkgs = item.updatePackages.join(" ")
-  if (!pkgs) return null
-  switch (item.manager) {
-    case "apt": return `RUN apt-get update && apt-get install -y --only-upgrade ${pkgs} && rm -rf /var/lib/apt/lists/*`
-    case "dnf": return `RUN dnf upgrade -y ${pkgs} && dnf clean all`
-    case "apk": return `RUN apk upgrade --no-cache ${pkgs}`
-    default: return null
-  }
+/**
+ * An image's OS packages, all of them in one step: built again on the newest base, with no layer
+ * cache, which also takes the newest build of the packages the Dockerfile installs itself (heretix
+ * cannot tell which layer brought a package in, and with --no-cache it does not need to). The
+ * source packages are a table inside the step, not steps of their own: there is nothing to do
+ * for one of them that the rebuild does not do for all. Whether the newest base has the fixes is
+ * not known here: the scan of the new image says.
+ */
+function imageRebuild(items: OsUpdateItem[]): string {
+  const rows = items.map((i) => [
+    mdText(i.sourcePackage),
+    i.binaries.map((b) => mdText(b.name)).join(", "),
+    [...new Set(i.upgradeTo.map((u) => u.from))].map(mdText).join(", "),
+    [...new Set(i.upgradeTo.map((u) => u.version))].map((v) => `**${mdText(v)}**`).join(", "),
+    `${i.alerts.length}${i.alerts.some((a) => a.isKev) ? " (KEV)" : ""}`,
+  ].join(" | "))
+  // The checks of every source package, under its name; when none needs a word, one line says so.
+  const notes = items.flatMap((i) => i.checks.filter((c) => c.level !== "ok").map((c) => ({ ...c, text: `${i.sourcePackage}: ${c.text}` })))
+  const list = notes.length > 0 ? notes : [{ level: "ok" as const, text: "Every target is at or above the fixed version of its findings." }]
+  return [
+    "## Rebuild the image",
+    "",
+    `The OS packages are updated by building the image again, not by changing a running container. One rebuild takes every source package below to its distribution's newest build:`,
+    "",
+    "| Source package | Packages | Installed | Target (or later) | Findings |",
+    "|---|---|---|---|---|",
+    ...rows.map((r) => `| ${r} |`),
+    "",
+    findings(items.flatMap((i) => i.alerts)),
+    "",
+    "Checks:",
+    "",
+    checks(list),
+    "",
+    "1. If the Dockerfile pins the base image (a digest, a full patch tag) or package versions, update those pins first: a rebuild changes nothing they hold.",
+    "2. Build on the newest base, without the layer cache:",
+    "",
+    mdFence("docker build --pull --no-cache -t <image> .", "sh"),
+    "",
+    "3. Scan the new image (see Verify). heretix cannot tell whether the newest base already has these fixes: the scan is the check.",
+  ].join("\n")
 }
 
 function dependency(item: DependencyItem): string {
@@ -119,43 +138,25 @@ function dependency(item: DependencyItem): string {
   else if (item.kind === "go_rebuild") out.push("The findings are in the Go standard library compiled into the binaries: rebuild them with a newer Go.")
   else out.push(`Ecosystem: ${mdText(item.ecosystem)}.`)
   out.push(upgrades(item))
-  if (item.commandHints.length > 0) out.push("Example, to adapt to the project:\n\n" + mdFence(item.commandHints.join("\n"), "sh"))
   out.push("This change is made in the project that builds the asset, then the asset is collected and scanned again.")
   return out.join("\n\n")
 }
 
 function product(item: ProductItem): string {
   return [
-    "Change request draft:",
-    "",
-    `| Field | Value |`,
-    `|---|---|`,
-    `| Product | ${mdText(item.product)} |`,
-    `| Installed | ${item.upgradeTo.map((u) => mdText(u.from)).join(", ")} |`,
-    `| Target | ${item.upgradeTo.map((u) => `${mdText(u.version)} or later`).join(", ")} (check the vendor's release notes for the line you run) |`,
-    `| Change window | (to fill in) |`,
-    `| Rollback | (to fill in: heretix cannot take it from the data) |`,
-    `| Owner / approver | (to fill in) |`,
-    "",
-    "Workarounds until the update, verbatim from the advisories:",
-    "",
+    `Update ${mdText(item.product)} with the vendor's own means (firmware, installer), to the target or later on the line you run:`,
+    upgrades(item),
     workarounds(item.workarounds),
-    "",
     "After the update, edit the package's version on the asset in heretix-management and scan again.",
-  ].join("\n")
+  ].join("\n\n")
 }
 
 function noFix(item: NoFixItem): string {
   const out: string[] = []
-  out.push("No release fixes these findings yet. What is left is a decision per finding: apply a workaround, remove the package, accept the risk with a reason, or wait for the fix (heretix reopens an alert accepted with \"reopen on fix\" when one appears).")
-  out.push("Checklist:\n\n" + [
-    "- [ ] Read each workaround below and decide whether it applies to this asset's configuration",
-    "- [ ] Apply the workarounds that do, and record it on the alert",
-    "- [ ] Accept or wait for the rest, with the reason, on the Remediation tab",
-  ].join("\n"))
+  out.push("No release fixes these findings yet: apply a workaround, remove the package, accept the risk with a reason, or wait for the fix.")
   if (item.notDependedOn.length > 0) out.push(`Facts, not advice: nothing installed depends on ${item.notDependedOn.map(mdText).join(", ")} (an essential package may still need it).`)
   if (item.notInUse.length > 0) out.push(`No running process had ${item.notInUse.map(mdText).join(", ")} loaded at the scan.`)
-  out.push("Workarounds, verbatim from the advisories:\n\n" + workarounds(item.workarounds))
+  out.push(workarounds(item.workarounds))
   return out.join("\n\n")
 }
 
@@ -181,7 +182,11 @@ export function renderPlanMarkdown(doc: PlanDocument): string {
   out.push("> **Beta.** This export is new: check each step against the asset before you rely on it.\n>\n> Generated from the asset's data by code; nothing in it was written by a model. The checks say what code verified; everything else is for you to judge before approving. heretix runs none of these steps.")
   out.push("## Checks\n\n" + checks(doc.checks))
   if (doc.items.length === 0) out.push("No open findings: nothing to do.")
-  doc.items.forEach((item, i) => {
+  // An image's OS packages are one rebuild, written once; the steps are what it does not fix.
+  const isImageOs = (i: PlanItem): i is OsUpdateItem => i.kind === "os_update" && i.image
+  const imageOs = doc.items.filter(isImageOs)
+  if (imageOs.length > 0) out.push(imageRebuild(imageOs))
+  doc.items.filter((i) => !isImageOs(i)).forEach((item, i) => {
     out.push(`## ${i + 1}. ${mdText(item.title)}`)
     out.push(findings(item.alerts))
     if (item.checks.length > 0) out.push("Checks:\n\n" + checks(item.checks))
