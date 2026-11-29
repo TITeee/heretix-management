@@ -23,7 +23,8 @@ import { ScanHistoryModal } from "./scan-history-modal"
 import { PackageHistoryModal } from "./package-history-modal"
 import { DependencyGraphLoader } from "./dependency-graph-loader"
 import { RemediationTab } from "./remediation-tab"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { UrlTabs } from "@/components/ui/url-tabs"
 import { AlertSummaryBadges, buildAlertSummary, type AlertSummary } from "@/components/alerts/alert-summary-badges"
 import { countSeverityByKey, emptySeverityCounts } from "@/lib/severity"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
@@ -378,7 +379,15 @@ export default async function AssetDetailPage({
           what to change comes before the package list. */}
       {/* Keyed by the link's tab and focus: a link from an alert on this same page changes only
           the query, and Tabs and the graph read theirs when they mount. */}
-      <Tabs key={`${initialTab}:${focusParam ?? ""}`} defaultValue={initialTab}>
+      {/* The selected tab is kept in the address (?tab=), so Back from an alert opened out of a
+          tab returns to it; a link's ?focus= is dropped once another tab is chosen. */}
+      <UrlTabs
+        key={`${initialTab}:${focusParam ?? ""}`}
+        defaultValue={initialTab}
+        values={LINKABLE_TABS.filter((t) => t !== "services" || hasRuntimeFacts)}
+        firstValue="remediation"
+        drop={["focus"]}
+      >
         <div className="flex items-center justify-between">
           <TabsList>
             <TabsTrigger value="remediation">Remediation</TabsTrigger>
@@ -408,7 +417,7 @@ export default async function AssetDetailPage({
         <TabsContent value="graph">
           <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>
         </TabsContent>
-      </Tabs>
+      </UrlTabs>
     </div>
   )
 }

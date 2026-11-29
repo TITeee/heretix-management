@@ -17,7 +17,7 @@ import { StatusDonut } from "@/components/dashboard/status-donut"
 import { MttrChart, type MttrBarData } from "@/components/dashboard/mttr-chart"
 import { CriticalPackagesCard } from "@/components/dashboard/critical-packages-card"
 import { ProductionAssetsCard } from "@/components/dashboard/production-assets-card"
-import { DashboardTabs } from "@/components/dashboard/dashboard-tabs"
+import { DashboardTabs, DASHBOARD_TABS } from "@/components/dashboard/dashboard-tabs"
 import { SlaSeverityChart, type SlaSeverityBarData } from "@/components/dashboard/sla-severity-chart"
 import { getAlertSeverityTier } from "@/lib/severity"
 import { ScanHealthNotice } from "@/components/dashboard/scan-health-notice"
@@ -300,7 +300,13 @@ async function getDashboardData() {
 
 // ── page ──────────────────────────────────────────────────────────────────────
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}) {
+  const { tab } = await searchParams
+  const initialTab = typeof tab === "string" && (DASHBOARD_TABS as readonly string[]).includes(tab) ? tab : "overview"
   // Rendered per request: the console's sign-in check is in the layout, which renders
   // beside this page, so without this the build tried to prerender it and ran its queries
   // with no database (prisma:error in every image build).
@@ -334,6 +340,7 @@ export default async function DashboardPage() {
       <ScanHealthNotice />
 
       <DashboardTabs
+        initialTab={initialTab}
         tagsContent={
           <>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

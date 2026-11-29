@@ -1,16 +1,22 @@
 "use client"
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { UrlTabs } from "@/components/ui/url-tabs"
+
+export const DASHBOARD_TABS = ["overview", "critical-packages"] as const
 
 export function DashboardTabs({
   overviewContent,
   tagsContent,
+  initialTab = "overview",
 }: {
   overviewContent: React.ReactNode
   tagsContent: React.ReactNode
+  /** The tab the address names (?tab=), checked by the page. */
+  initialTab?: string
 }) {
   return (
-    <Tabs defaultValue="overview">
+    <UrlTabs defaultValue={initialTab} values={DASHBOARD_TABS} firstValue="overview">
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="critical-packages">Tags</TabsTrigger>
@@ -21,6 +27,6 @@ export function DashboardTabs({
       <TabsContent value="critical-packages" className="mt-4 space-y-4">
         {tagsContent}
       </TabsContent>
-    </Tabs>
+    </UrlTabs>
   )
 }
