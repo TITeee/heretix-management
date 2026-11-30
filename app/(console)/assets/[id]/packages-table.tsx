@@ -1,7 +1,7 @@
 "use client"
 
 import { DataTable } from "@/components/data-table/data-table"
-import { packageMatchesSearch, summarizeUsedBy, usedByOptions } from "@/lib/used-by"
+import { summarizeUsedBy, usedByOptions } from "@/lib/used-by"
 import { DataTableFacetedFilter } from "@/components/data-table/data-table-faceted-filter"
 import { ColumnDef } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
@@ -589,9 +589,6 @@ function buildColumns(assetId: string): ColumnDef<PackageRow>[] {
     {
       accessorKey: "name",
       header: sortableHeader("Package"),
-      // The search box filters this column. It also finds the packages a service uses
-      // ("nginx" lists what nginx.service has loaded), not only names.
-      filterFn: (row, _columnId, value) => packageMatchesSearch(row.original, String(value ?? "")),
       cell: ({ row }) => (
         <>
           {row.original.name}
@@ -889,7 +886,7 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
         columns={columns}
         data={filteredData}
         filterColumn="name"
-        filterPlaceholder="Search packages or services..."
+        filterPlaceholder="Search packages..."
         initialSorting={[{ id: "alerts", desc: true }]}
         initialColumnVisibility={{ location: false, usedBy: false, licenses: false }}
         initialPageSize={15}

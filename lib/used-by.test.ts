@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { packageMatchesSearch, summarizeUsedBy, usedByOptions } from "./used-by"
+import { summarizeUsedBy, usedByOptions } from "./used-by"
 
 describe("summarizeUsedBy", () => {
   it("shows the first two names and counts the rest", () => {
@@ -10,28 +10,6 @@ describe("summarizeUsedBy", () => {
     expect(summarizeUsedBy(["a.service"])).toEqual({ shown: ["a.service"], more: 0 })
     expect(summarizeUsedBy([])).toEqual({ shown: [], more: 0 })
     expect(summarizeUsedBy(undefined)).toEqual({ shown: [], more: 0 })
-  })
-})
-
-describe("packageMatchesSearch", () => {
-  const libssl = { name: "libssl3t64", usedBy: ["nginx.service", "ssh.service", "bash"] }
-
-  it("matches by package name, as the search box always did", () => {
-    expect(packageMatchesSearch(libssl, "ssl")).toBe(true)
-    expect(packageMatchesSearch(libssl, "LIBSSL")).toBe(true)
-    expect(packageMatchesSearch(libssl, "curl")).toBe(false)
-  })
-
-  it("also matches by a service that uses the package, so nginx finds what nginx has loaded", () => {
-    expect(packageMatchesSearch(libssl, "nginx")).toBe(true)
-    expect(packageMatchesSearch(libssl, "Nginx.Service")).toBe(true)
-    expect(packageMatchesSearch(libssl, "bash")).toBe(true)
-  })
-
-  it("matches a package with no used-by by name only, and an empty query matches everything", () => {
-    expect(packageMatchesSearch({ name: "tzdata" }, "nginx")).toBe(false)
-    expect(packageMatchesSearch({ name: "tzdata", usedBy: [] }, "tz")).toBe(true)
-    expect(packageMatchesSearch({ name: "tzdata" }, "")).toBe(true)
   })
 })
 
