@@ -8,6 +8,9 @@
  *    is the evidence; resolve at once.
  *  - package_excluded: the package was reclassified as never scanned (dev-only,
  *    kernel/build, OS-managed). Our own inventory decision; resolve at once.
+ *  - kernel_inactive: the package is an installed kernel the host did not boot
+ *    (lib/inactive-kernel.ts). Same as package_excluded, but worded as what it is,
+ *    since the package is still installed and a reboot into it brings the alerts back.
  *  - not_reported: nothing about the package changed, only heretix-api stopped
  *    returning the finding. That is a rejected CVE or a corrected range, but
  *    equally a broken data load that returns empty answers, which would
@@ -16,7 +19,7 @@
  *    this way closes none of them (the circuit breaker) and says so.
  */
 
-export type AbsenceCause = "package_updated" | "package_excluded" | "not_reported"
+export type AbsenceCause = "package_updated" | "package_excluded" | "kernel_inactive" | "not_reported"
 
 /**
  * The batch search's former per-package cap. heretix-api releases that still

@@ -15,6 +15,12 @@ describe("decideAbsentAlerts", () => {
     expect(d.held).toEqual([])
   })
 
+  it("resolves an inactive kernel's alert at once, with its own cause", () => {
+    const d = decideAbsentAlerts([alert("a", "kernel_inactive")], 100, now)
+    expect(d.resolve).toEqual([{ id: "a", cause: "kernel_inactive" }])
+    expect(d.startMissing).toEqual([])
+  })
+
   it("starts the grace period at the first miss without resolving", () => {
     const d = decideAbsentAlerts([alert("a", "not_reported")], 100, now)
     expect(d).toEqual({ resolve: [], startMissing: ["a"], held: [] })

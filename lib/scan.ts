@@ -10,6 +10,7 @@ import { logger } from "@/lib/logger"
 import { calculateDueDate, DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
 import { decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
+import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
 
 const BATCH_SIZE = 1000
@@ -32,6 +33,7 @@ export const AUTO_RESOLVE_PREFIX = "Auto-resolved: "
 const RESOLVE_REASONS: Record<AbsenceCause, string> = {
   package_updated: `${AUTO_RESOLVE_PREFIX}no longer detected after the package was updated`,
   package_excluded: `${AUTO_RESOLVE_PREFIX}package is excluded from scanning`,
+  kernel_inactive: `${AUTO_RESOLVE_PREFIX}installed kernel that is not the running one`,
   not_reported: `${AUTO_RESOLVE_PREFIX}no longer reported by heretix-api`,
 }
 
@@ -113,8 +115,18 @@ async function scanAssetNow(
   // kernel/build-toolchain classification, OS packages that ship in the image
   // but never run (kernel headers, compilers, linkers). Neither contributes to
   // the image's actual attack surface, so they are never sent to heretix-api.
-  const runtimePkgs = pkgs.filter((p) => p.scope !== "excluded")
-  const excludedPkgs = pkgs.filter((p) => p.scope === "excluded")
+  //
+  // An installed kernel the host did not boot (the previous one an update left behind)
+  // is set aside the same way while the setting is on (lib/inactive-kernel.ts). It is
+  // marked on the Package (scope and category) so the pages show why, and unmarked as
+  // soon as it is no longer one, or the setting is off.
+  const inactiveKernels = (await isInactiveKernelExclusionOn()) ? findInactiveKernels(pkgs) : []
+  const inactiveKernelKeys = new Set(inactiveKernels.map((p) => packageKey(p.name, p.version)))
+  const wasInactiveKernel = (p: { category: string | null }) => p.category === INACTIVE_KERNEL_CATEGORY
+  const isExcluded = (p: (typeof pkgs)[number]) =>
+    inactiveKernelKeys.has(packageKey(p.name, p.version)) || (p.scope === "excluded" && !wasInactiveKernel(p))
+  const runtimePkgs = pkgs.filter((p) => !isExcluded(p))
+  const excludedPkgs = pkgs.filter(isExcluded)
   const cpePkgs = runtimePkgs.filter((p) => p.cpe && p.cpe.trim().length > 0)
   const cpeless = runtimePkgs.filter((p) => !p.cpe || p.cpe.trim().length === 0)
   // A runtime or file a scanner found outside any package manager (ecosystem "generic", "pear",
@@ -140,6 +152,16 @@ async function scanAssetNow(
   })
 
   try {
+    // Keep the marker of an inactive kernel on its Package row in step with this scan.
+    const toMark = inactiveKernels.filter((p) => !(p.scope === "excluded" && wasInactiveKernel(p)))
+    const toUnmark = pkgs.filter((p) => wasInactiveKernel(p) && !inactiveKernelKeys.has(packageKey(p.name, p.version)))
+    for (const p of toMark) {
+      await prisma.package.update({ where: { id: p.id }, data: { scope: "excluded", category: INACTIVE_KERNEL_CATEGORY } })
+    }
+    for (const p of toUnmark) {
+      await prisma.package.update({ where: { id: p.id }, data: { scope: null, category: null } })
+    }
+
     // Every alert on the asset, read once. Serves both as the dedup index and as the
     // set reconciliation works from once the scan results are known.
     const existingAlerts = await prisma.alert.findMany({
@@ -632,7 +654,8 @@ async function scanAssetNow(
       absent.map((a) => ({
         id: a.id,
         missingSince: a.missingSince,
-        cause: excludedKeys.has(packageKey(a.packageName, a.packageVersion)) ? "package_excluded"
+        cause: inactiveKernelKeys.has(packageKey(a.packageName, a.packageVersion)) ? "kernel_inactive"
+          : excludedKeys.has(packageKey(a.packageName, a.packageVersion)) ? "package_excluded"
           : updatedIds.has(a.id) ? "package_updated"
           : "not_reported",
       })),

@@ -68,6 +68,10 @@ export default function SettingsPage() {
   const [scansPaused, setScansPaused] = useState(false)
   const [pauseSaving, setPauseSaving] = useState(false)
   const [pauseError, setPauseError] = useState("")
+  // Installed kernels the host did not boot: left out of scans unless switched off.
+  const [excludeInactiveKernels, setExcludeInactiveKernels] = useState(true)
+  const [kernelSaving, setKernelSaving] = useState(false)
+  const [kernelError, setKernelError] = useState("")
   const [aiSaving, setAiSaving] = useState(false)
   const [aiSaved, setAiSaved] = useState(false)
   const [aiSaveError, setAiSaveError] = useState("")
@@ -101,6 +105,7 @@ export default function SettingsPage() {
         setAiModelCustom(!!data.AI_MODEL && !isListedAiModel(data.AI_MODEL))
         setAiLanguage(data.AI_LANGUAGE ?? "")
         setScansPaused(data.SCANS_PAUSED === "true")
+        setExcludeInactiveKernels(data.EXCLUDE_INACTIVE_KERNELS !== "false")
       })
     fetch("/api/tags")
       .then((r) => r.ok ? r.json() : [])
@@ -135,6 +140,15 @@ export default function SettingsPage() {
     setPauseError(error)
     // A full reload, so the banner at the top of every page follows at once.
     if (!error) window.location.reload()
+  }
+
+  async function toggleExcludeInactiveKernels() {
+    const next = !excludeInactiveKernels
+    setKernelSaving(true)
+    const error = await saveSettings({ EXCLUDE_INACTIVE_KERNELS: next ? "true" : "false" })
+    setKernelSaving(false)
+    setKernelError(error)
+    if (!error) setExcludeInactiveKernels(next)
   }
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
@@ -362,6 +376,27 @@ export default function SettingsPage() {
             {pauseSaving ? "Saving..." : scansPaused ? "Resume Automatic Scans" : "Pause Automatic Scans"}
           </Button>
           {pauseError && <p className="text-sm text-destructive">{pauseError}</p>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Inactive Kernels</CardTitle>
+          <CardDescription>
+            A host keeps its previous kernels after an update, and only the one it booted runs. Leave the others out of scans, so a
+            kernel CVE is not raised once per installed kernel. Their alerts are resolved by the next scan and come back when the host
+            boots that kernel again. Needs heretix-cli to report which kernel runs (0.8.0 or later); without it nothing is left out.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm">
+            {excludeInactiveKernels
+              ? <span>Left out of scans. They show as Inactive kernel on the asset&apos;s Packages tab.</span>
+              : <span className="font-medium text-amber-700 dark:text-amber-400">Scanned like any other package.</span>}
+          </p>
+          <Button type="button" variant="outline" onClick={toggleExcludeInactiveKernels} disabled={kernelSaving}>
+            {kernelSaving ? "Saving..." : excludeInactiveKernels ? "Scan Inactive Kernels" : "Leave Inactive Kernels Out"}
+          </Button>
+          {kernelError && <p className="text-sm text-destructive">{kernelError}</p>}
         </CardContent>
       </Card>
         </TabsContent>

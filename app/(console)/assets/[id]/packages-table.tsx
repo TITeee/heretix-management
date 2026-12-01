@@ -103,8 +103,9 @@ export function sourcePackageOf(p: Pick<PackageRow, "name" | "ecosystem" | "sour
 // compiler/linker toolchain); or a language package the distro's own package
 // manager installed ("os-managed", see lib/cyclonedx.ts), whose findings belong
 // to that OS package. category is null for the dev-dependency case.
-function nonRuntimeCategory(p: { scope?: string | null; category?: string | null }): "kernel" | "build" | "osmanaged" | "devonly" | null {
+function nonRuntimeCategory(p: { scope?: string | null; category?: string | null }): "kernel" | "inactivekernel" | "build" | "osmanaged" | "devonly" | null {
   if (p.category === "kernel") return "kernel"
+  if (p.category === "kernel-inactive") return "inactivekernel"
   if (p.category === "build") return "build"
   if (p.category === "os-managed") return "osmanaged"
   if (p.scope === "excluded") return "devonly"
@@ -113,6 +114,7 @@ function nonRuntimeCategory(p: { scope?: string | null; category?: string | null
 
 const SCOPE_LABELS: Record<NonNullable<ReturnType<typeof nonRuntimeCategory>>, string> = {
   kernel: "Kernel",
+  inactivekernel: "Inactive kernel",
   build: "Build",
   osmanaged: "OS-managed",
   devonly: "Dev-only",
@@ -794,6 +796,7 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
   ]
   const scopeOptions = [
     { value: "kernel", label: "Kernel" },
+    { value: "inactivekernel", label: "Inactive kernel" },
     { value: "build", label: "Build" },
     { value: "osmanaged", label: "OS-managed" },
     { value: "devonly", label: "Dev-only" },

@@ -114,6 +114,106 @@ describe("scanAsset — scope=excluded packages", () => {
   })
 })
 
+describe("scanAsset — inactive kernels", () => {
+  const RUNNING = "4.18.0-553.190.1.el8_10"
+  const OLD = "4.18.0-553.el8_10"
+
+  async function createAlmaAsset() {
+    return prisma.asset.create({
+      data: { name: "alma", hostname: "alma", osId: "almalinux", osVersionId: "8.10", osName: "AlmaLinux 8.10" },
+    })
+  }
+  async function addKernel(assetId: string, name: string, version: string, inUse: boolean | null) {
+    return prisma.package.create({
+      data: { assetId, name, version, rawVersion: version, ecosystem: "AlmaLinux:8", source: "sbom", inUse, deps: [] },
+    })
+  }
+  const queried = () => mockedBatchSearch.mock.calls.flatMap((c) => c[0].map((p: { package: string; version: string }) => `${p.package} ${p.version}`))
+
+  beforeEach(async () => {
+    await resetDb()
+    mockedBatchSearch.mockReset().mockResolvedValue([])
+    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+  })
+
+  afterAll(async () => {
+    await prisma.$disconnect()
+  })
+
+  it("does not send a kernel the host did not boot, marks it, and closes its alerts with a reason of their own", async () => {
+    const asset = await createAlmaAsset()
+    await addKernel(asset.id, "kernel-core", RUNNING, true)
+    const old = await addKernel(asset.id, "kernel-core", OLD, false)
+    const alert = await prisma.alert.create({
+      data: { assetId: asset.id, packageName: "kernel-core", packageVersion: OLD, ecosystem: "AlmaLinux:8", externalId: "CVE-2026-0001", sources: ["red-hat-vex"], status: "open" },
+    })
+
+    const result = await scanAsset(asset.id)
+
+    expect(queried()).toEqual([`kernel-core ${RUNNING}`])
+    expect(result.resolvedAlerts).toBe(1)
+    const closed = await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })
+    expect(closed.status).toBe("resolved")
+    expect(closed.resolveReason).toBe("Auto-resolved: installed kernel that is not the running one")
+    const marked = await prisma.package.findUniqueOrThrow({ where: { id: old.id } })
+    expect(marked.scope).toBe("excluded")
+    expect(marked.category).toBe("kernel-inactive")
+  })
+
+  it("scans every kernel when no running one is known", async () => {
+    const asset = await createAlmaAsset()
+    await addKernel(asset.id, "kernel-core", RUNNING, null)
+    await addKernel(asset.id, "kernel-core", OLD, null)
+
+    await scanAsset(asset.id)
+
+    expect(queried().sort()).toEqual([`kernel-core ${OLD}`, `kernel-core ${RUNNING}`].sort())
+  })
+
+  it("scans the old kernel again, and reopens its alerts, once the setting is switched off", async () => {
+    const asset = await createAlmaAsset()
+    await addKernel(asset.id, "kernel-core", RUNNING, true)
+    const old = await addKernel(asset.id, "kernel-core", OLD, false)
+    const alert = await prisma.alert.create({
+      data: { assetId: asset.id, packageName: "kernel-core", packageVersion: OLD, ecosystem: "AlmaLinux:8", externalId: "CVE-2026-0001", sources: ["red-hat-vex"], status: "open" },
+    })
+    await scanAsset(asset.id)
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).status).toBe("resolved")
+
+    await prisma.setting.create({ data: { key: "EXCLUDE_INACTIVE_KERNELS", value: "false" } })
+    mockedBatchSearch.mockReset().mockImplementation(async (pkgs: { package: string; version: string; ecosystem: string }[]) =>
+      pkgs.map((p) => ({
+        package: p.package, version: p.version, ecosystem: p.ecosystem, vulnerabilities: p.version === OLD
+          ? [{
+            id: "CVE-2026-0001", externalId: "CVE-2026-0001", source: "red-hat-vex", sources: ["red-hat-vex"],
+            severity: "HIGH", cvssScore: 7.5, cvssVector: null, summary: null, publishedAt: null,
+            approximateMatch: false, isKev: false, epssScore: null, epssPercentile: null, fixedVersion: null,
+          }] : [],
+      })))
+    await scanAsset(asset.id)
+
+    expect(queried().sort()).toEqual([`kernel-core ${OLD}`, `kernel-core ${RUNNING}`].sort())
+    const marked = await prisma.package.findUniqueOrThrow({ where: { id: old.id } })
+    expect(marked.scope).toBeNull()
+    expect(marked.category).toBeNull()
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).status).toBe("open")
+  })
+
+  it("leaves a kernel header that heretix-cli already marked excluded as it was", async () => {
+    const asset = await createAlmaAsset()
+    await addKernel(asset.id, "kernel-core", RUNNING, true)
+    await prisma.package.create({
+      data: { assetId: asset.id, name: "kernel-headers", version: RUNNING, rawVersion: RUNNING, ecosystem: "AlmaLinux:8", source: "sbom", scope: "excluded", category: "kernel", deps: [] },
+    })
+
+    await scanAsset(asset.id)
+
+    expect(queried()).toEqual([`kernel-core ${RUNNING}`])
+    const header = await prisma.package.findFirstOrThrow({ where: { assetId: asset.id, name: "kernel-headers" } })
+    expect(header.category).toBe("kernel")
+  })
+})
+
 describe("scanAsset — Alert.sourcePackage (display-only grouping label)", () => {
   beforeEach(async () => {
     await resetDb()
