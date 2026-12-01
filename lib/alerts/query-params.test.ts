@@ -20,6 +20,9 @@ describe("parseAlertQuery", () => {
     // Asset packages table
     expect(parseAlertQuery({ assetId: "a1", packageName: "openssl", packageVersion: "1:3.5.8-2.el9_8" }))
       .toMatchObject({ packageName: "openssl", packageVersion: "1:3.5.8-2.el9_8", q: null })
+    // Asset page, source view
+    expect(parseAlertQuery({ assetId: "a1", sourcePackage: "glibc", severity: "HIGH" }))
+      .toMatchObject({ sourcePackage: "glibc", severityTiers: ["high"], packageName: null })
     // Dashboard critical packages card
     expect(parseAlertQuery({ packageName: "lodash" })).toMatchObject({ packageName: "lodash", q: null })
   })
@@ -63,7 +66,7 @@ describe("alertQueryToSearchParams", () => {
     const params = {
       assetId: "a1,a2", status: "resolved", severity: "critical,na", risk: "malware", ecosystem: "Red Hat:9",
       source: "osv", tag: "t1", dependency: "direct", inventory: "missing", due: "overdue", distro: "Red Hat: low,none",
-      fixStatus: "deferred", fix: "available", packageName: "openssl", packageVersion: "1.0", q: "kern", vuln: "CVE-2026",
+      fixStatus: "deferred", fix: "available", packageName: "openssl", packageVersion: "1.0", sourcePackage: "glibc", q: "kern", vuln: "CVE-2026",
       sort: "epssScore", dir: "asc", size: "25", page: "3",
     }
     const q = parseAlertQuery(params)

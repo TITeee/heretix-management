@@ -110,6 +110,7 @@ function reference(q: AlertQuery): Alert[] {
   const alerts = all.filter((a) =>
     (!q.packageName || a.packageName === q.packageName) &&
     (!q.packageVersion || a.packageVersion === q.packageVersion) &&
+    (!q.sourcePackage || (a.sourcePackage ?? a.packageName) === q.sourcePackage) &&
     (!bothKinds || a.packageDirect === true || a.packageDirect === false) &&
     matchesListFilters(a, filters, NOW))
   return groupBySourcePackage(alerts).filter((row) => {
@@ -167,6 +168,7 @@ function randomQuery(): AlertQuery {
   maybe(0.25, "inUse", () => some(["yes", "no", "unknown"], 3).join(","))
   maybe(0.15, "packageName", () => pick(["kernel-core", "openssl", "binutils"]))
   maybe(0.1, "packageVersion", () => pick(["1.0", "2.0"]))
+  maybe(0.15, "sourcePackage", () => pick(["kernel", "binutils", "openssl", "kernel-core"]))
   maybe(0.2, "q", () => pick(["kern", "MODULES", "ssl", "gold", "x"]))
   maybe(0.1, "vuln", () => pick(["cve-2026-0001", "MAL", "000"]))
   params.sort = pick(["cvssScore", "distroPriority", "fixStatus", "isKev", "epssScore", "externalId", "detectedAt", "dueDate", "updatedAt"])

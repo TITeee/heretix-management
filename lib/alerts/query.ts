@@ -41,6 +41,8 @@ export function alertConditions(q: AlertQuery, now: Date): Prisma.Sql[] {
   if (q.statuses.length) c.push(Prisma.sql`a."status" IN (${inList(q.statuses)})`)
   if (q.packageName) c.push(Prisma.sql`a."packageName" = ${q.packageName}`)
   if (q.packageVersion) c.push(Prisma.sql`a."packageVersion" = ${q.packageVersion}`)
+  // The same source a finding is keyed by (Alert.findingKey).
+  if (q.sourcePackage) c.push(Prisma.sql`COALESCE(a."sourcePackage", a."packageName") = ${q.sourcePackage}`)
   // The vulnerability is part of a row's key, so every alert of a row has the
   // row's id: searching the alerts before grouping finds the same rows, and
   // spares grouping every other alert.

@@ -92,7 +92,7 @@ type PackageRow = {
  * own source (bash, apt), so an OS package without one is its own source; a language package or a
  * product registered by hand has no source package at all.
  */
-function sourcePackageOf(p: Pick<PackageRow, "name" | "ecosystem" | "source" | "sourcePackage">): string | null {
+export function sourcePackageOf(p: Pick<PackageRow, "name" | "ecosystem" | "source" | "sourcePackage">): string | null {
   if (p.sourcePackage) return p.sourcePackage
   return p.source !== "manual" ? sourcePackageToShow(p) : null
 }

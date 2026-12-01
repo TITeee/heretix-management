@@ -18,14 +18,16 @@ import { ImportVexButton } from "./import-vex-button"
 import { EditAssetDialog } from "./edit-asset-dialog"
 import { DeleteAssetButton } from "./delete-asset-button"
 import { AddPackageDialog } from "./add-package-dialog"
-import { PackagesTable } from "./packages-table"
+import { PackagesView } from "./source-packages-table"
+import { AlertSummaryBlock, AlertViewProvider } from "@/components/assets/alert-view"
+import { findingSummary, findingsBySource } from "@/lib/source-view"
 import { ScanHistoryModal } from "./scan-history-modal"
 import { PackageHistoryModal } from "./package-history-modal"
 import { DependencyGraphLoader } from "./dependency-graph-loader"
 import { RemediationTab } from "./remediation-tab"
 import { TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { UrlTabs } from "@/components/ui/url-tabs"
-import { AlertSummaryBadges, buildAlertSummary, type AlertSummary } from "@/components/alerts/alert-summary-badges"
+import { buildAlertSummary, type AlertSummary } from "@/components/alerts/alert-summary-badges"
 import { countSeverityByKey, emptySeverityCounts } from "@/lib/severity"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { ServicesTab } from "./services-tab"
@@ -131,8 +133,11 @@ export default async function AssetDetailPage({
   // Open Alert Summary block on this same page.
   const alertRows = await prisma.alert.findMany({
     where: { assetId: id, status: { in: ["open", "in_progress"] } },
-    select: { packageName: true, packageVersion: true, severity: true, cvssScore: true },
+    select: { packageName: true, packageVersion: true, severity: true, cvssScore: true, findingKey: true, sourcePackage: true, isKev: true },
   })
+  // The same alerts counted as findings, for the source view (lib/source-view.ts).
+  const sourceFindings = findingsBySource(alertRows)
+  const sourceSummary = findingSummary(alertRows)
   const pkgAlertMap = countSeverityByKey(alertRows, (a) => `${a.packageName}::${a.packageVersion}`)
   // The Services tab needs heretix-cli's runtime facts (read from /proc on a host);
   // an image, another scanner's SBOM or an older one has none.
@@ -169,6 +174,7 @@ export default async function AssetDetailPage({
   const ecosystemBreakdown = [...ecosystemCounts.entries()].sort((a, b) => b[1] - a[1])
 
   return (
+    <AlertViewProvider>
     <div className="space-y-6">
       <Breadcrumb>
         <BreadcrumbList>
@@ -370,10 +376,11 @@ export default async function AssetDetailPage({
         </div>
       )}
 
-      <div className="rounded-lg border p-4 space-y-2 w-fit min-w-64">
-        <h2 className="text-sm font-semibold">Open Alert Summary</h2>
-        <AlertSummaryBadges summary={alertSummary} kevCount={kevCount} assetId={id} />
-      </div>
+      <AlertSummaryBlock
+        binary={{ summary: alertSummary, kevCount }}
+        source={{ summary: sourceSummary.summary, kevCount: sourceSummary.kevCount }}
+        assetId={id}
+      />
 
       {/* Remediation / Packages / Dependency Graph tabs. Opens on Remediation:
           what to change comes before the package list. */}
@@ -412,12 +419,13 @@ export default async function AssetDetailPage({
           </TabsContent>
         )}
         <TabsContent value="packages">
-          <Card><CardContent><PackagesTable data={packagesWithAlerts} assetId={id} /></CardContent></Card>
+          <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} /></CardContent></Card>
         </TabsContent>
         <TabsContent value="graph">
           <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>
         </TabsContent>
       </UrlTabs>
     </div>
+    </AlertViewProvider>
   )
 }

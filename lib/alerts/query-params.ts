@@ -4,7 +4,8 @@
  * Client-safe.
  *
  * The parameters other screens link with keep their meaning: assetId,
- * packageName and packageVersion are exact matches, severity is a tier key
+ * packageName, packageVersion and sourcePackage are exact matches (sourcePackage is the upstream
+ * source package of a row, or the package itself when it has none), severity is a tier key
  * (CRITICAL..LOW, UNKNOWN; lib/severity.ts severityTierFromKey), kev=1 means
  * the KEV risk filter, and status narrows by status. A multi-valued filter is
  * comma-separated (`status=open,in_progress`). `detectedFrom` and `detectedTo` bound the
@@ -46,6 +47,8 @@ export type AlertQuery = {
   /** Exact matches, as other screens link with them. */
   packageName: string | null
   packageVersion: string | null
+  /** The row's source package, the package itself when it has none (the asset page's source view links with it). */
+  sourcePackage: string | null
   /** Substring searches, case-insensitive: any package of a row, its vulnerability id. */
   q: string | null
   vuln: string | null
@@ -122,6 +125,7 @@ export function parseAlertQuery(params: Params): AlertQuery {
     sort: { column: sortColumn, desc },
     packageName: text(params, "packageName"),
     packageVersion: text(params, "packageVersion"),
+    sourcePackage: text(params, "sourcePackage"),
     q: text(params, "q"),
     vuln: text(params, "vuln"),
     assetIds: list(params, "assetId"),
@@ -169,6 +173,7 @@ export function alertQueryToSearchParams(q: AlertQuery): URLSearchParams {
   if (q.detectedTo) p.set("detectedTo", q.detectedTo)
   if (q.packageName) p.set("packageName", q.packageName)
   if (q.packageVersion) p.set("packageVersion", q.packageVersion)
+  if (q.sourcePackage) p.set("sourcePackage", q.sourcePackage)
   if (q.q) p.set("q", q.q)
   if (q.vuln) p.set("vuln", q.vuln)
   if (q.sort.column !== DEFAULT_SORT.column || q.sort.desc !== DEFAULT_SORT.desc) {

@@ -105,7 +105,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
     query.assetIds.length > 0 || query.severityTiers.length > 0 || query.risks.length > 0 || query.ecosystems.length > 0 ||
     query.sources.length > 0 || query.tagIds.length > 0 || query.dependencies.length > 0 || query.inventories.length > 0 ||
     query.dues.length > 0 || query.distroLabels.length > 0 || query.fixStatuses.length > 0 || query.fixes.length > 0 || query.inUses.length > 0 ||
-    query.packageName !== null || query.packageVersion !== null || query.detectedFrom !== null || query.detectedTo !== null ||
+    query.packageName !== null || query.packageVersion !== null || query.sourcePackage !== null || query.detectedFrom !== null || query.detectedTo !== null ||
     query.statuses.join(",") !== defaults.statuses.join(",")
 
   // A status changed from a row or the detail sheet shows at once; the server's
@@ -221,6 +221,9 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
         {/* Exact matches other screens link with, shown so the narrowing is never invisible. */}
         {query.packageName && (
           <FilterChip label={`Package: ${query.packageName}`} onRemove={() => navigate({ ...query, packageName: null, page: 1 })} />
+        )}
+        {query.sourcePackage && (
+          <FilterChip label={`Source package: ${query.sourcePackage}`} onRemove={() => navigate({ ...query, sourcePackage: null, page: 1 })} />
         )}
         {query.packageVersion && (
           <FilterChip label={`Version: ${query.packageVersion}`} onRemove={() => navigate({ ...query, packageVersion: null, page: 1 })} />
