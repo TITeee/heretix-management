@@ -20,6 +20,20 @@ describe("collectWorkarounds", () => {
     ])
   })
 
+  it("keeps Red Hat's CNA workaround for Red Hat, AlmaLinux and Rocky Linux alerts only", () => {
+    const detail = { advisoryVulnerabilities: [], cnaWorkaround: "Red Hat stock text.", cnaProvider: "redhat" }
+    const alert = (ecosystem: string) => ({ ecosystem, packageName: "pam", sourcePackage: "pam" })
+    for (const ecosystem of ["Red Hat:9", "AlmaLinux:9", "Rocky Linux:9"]) {
+      expect(collectWorkarounds(detail, alert(ecosystem))).toEqual([{ text: "Red Hat stock text.", sources: ["CNA: redhat"] }])
+    }
+    for (const ecosystem of ["Ubuntu:24.04:LTS", "Debian:12", "Oracle Linux:9", "npm"]) {
+      expect(collectWorkarounds(detail, alert(ecosystem))).toEqual([])
+    }
+    expect(collectWorkarounds({ ...detail, cnaProvider: "acme" }, alert("Ubuntu:24.04:LTS"))).toEqual([
+      { text: "Red Hat stock text.", sources: ["CNA: acme"] },
+    ])
+  })
+
   it("shows the same text from two sources once, with both", () => {
     const detail = {
       advisoryVulnerabilities: [adv("red-hat-vex", "CVE-2024-1", "Blacklist the module.\n", [{ vendor: "red-hat-9", product: "kernel" }])],

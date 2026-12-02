@@ -26,6 +26,12 @@ export type WorkaroundDetail = {
 export type Workaround = { text: string; sources: string[] }
 
 const RED_HAT_VEX = "red-hat-vex"
+const RED_HAT_CNA = "redhat"
+
+/** Red Hat and the clones heretix checks against Red Hat's data (AlmaLinux, Rocky Linux). */
+function isRedHatFamily(ecosystem: string): boolean {
+  return /^(?:Red Hat|AlmaLinux|Rocky Linux):/.test(ecosystem.trim())
+}
 
 /**
  * Whether the advisory is about the alert's package or product:
@@ -58,7 +64,10 @@ export function collectWorkarounds(detail: WorkaroundDetail | null, alert: Advis
   ]) {
     found.push({ text: adv.workaround!.trim(), source: sourceLabel(adv) })
   }
-  if (detail.cnaWorkaround?.trim()) {
+  // Red Hat's CNA text is written for Red Hat's products (its stock "Red Hat Product Security
+  // criteria" line included), so another OS's alert, e.g. Ubuntu's, does not get it.
+  const redHatOnly = detail.cnaProvider?.trim().toLowerCase() === RED_HAT_CNA && !isRedHatFamily(alert.ecosystem)
+  if (detail.cnaWorkaround?.trim() && !redHatOnly) {
     found.push({ text: detail.cnaWorkaround.trim(), source: `CNA: ${detail.cnaProvider ?? "unknown"}` })
   }
 
