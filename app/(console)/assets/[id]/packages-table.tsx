@@ -890,6 +890,9 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
         data={filteredData}
         filterColumn="name"
         filterPlaceholder="Search packages..."
+        filterWidthClass="max-w-64"
+        secondFilterColumn="version"
+        secondFilterPlaceholder="Version..."
         initialSorting={[{ id: "alerts", desc: true }]}
         initialColumnVisibility={{ location: false, usedBy: false, licenses: false }}
         initialPageSize={15}

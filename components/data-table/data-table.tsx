@@ -46,6 +46,8 @@ interface DataTableProps<TData, TValue> {
   data: TData[]
   filterColumn?: string
   filterPlaceholder?: string
+  /** Width cap of the first search box (Tailwind max-w class). */
+  filterWidthClass?: string
   initialFilterValue?: string
   onFilterReset?: () => void
   secondFilterColumn?: string
@@ -143,6 +145,7 @@ export function DataTable<TData, TValue>({
   data,
   filterColumn,
   filterPlaceholder = "Search...",
+  filterWidthClass = "max-w-sm",
   initialFilterValue,
   onFilterReset,
   secondFilterColumn,
@@ -270,7 +273,7 @@ export function DataTable<TData, TValue>({
       {/* Toolbar */}
       <div className="flex items-center gap-2">
         {filterColumn && server && (
-          <div className="flex items-center gap-1 max-w-sm w-full">
+          <div className={`flex items-center gap-1 w-full ${filterWidthClass}`}>
             <Input
               placeholder={filterPlaceholder}
               value={firstSearch}
@@ -317,7 +320,7 @@ export function DataTable<TData, TValue>({
           </div>
         )}
         {filterColumn && !server && (
-          <div className="flex items-center gap-1 max-w-sm w-full">
+          <div className={`flex items-center gap-1 w-full ${filterWidthClass}`}>
             <Input
               placeholder={filterPlaceholder}
               value={
