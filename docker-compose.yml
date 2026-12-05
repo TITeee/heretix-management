@@ -39,6 +39,7 @@ services:
       CRON_REFRESH: ${CRON_REFRESH:-0 12 * * *}
       CRON_SCAN: ${CRON_SCAN:-45 */3 * * *}
       CRON_PURGE: ${CRON_PURGE:-15 4 * * *}
+      CRON_SOURCE_CHECK: ${CRON_SOURCE_CHECK:-20 * * * *}
       SCAN_CONCURRENCY: ${SCAN_CONCURRENCY:-1}
       PORT: "3000"
       HOSTNAME: "0.0.0.0"

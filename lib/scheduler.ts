@@ -8,6 +8,7 @@ import { areAutoScansPaused } from "@/lib/scan-pause"
 import { isDemoMode } from "@/lib/demo-mode"
 import { notifySlackRefreshFailed, notifySlackScanFailures, notifySlackScanNotRun } from "@/lib/slack"
 import { purgeHistory } from "@/lib/retention"
+import { checkSourceStatus } from "@/lib/source-status"
 
 export function startScheduler() {
   // Nothing survived the restart that brought us here, so any job still marked
@@ -33,6 +34,14 @@ export function startScheduler() {
   // Once a day, off the :45 scans. Deletes only what Settings → Data retention says; with
   // nothing set it does nothing.
   const purgeSchedule = process.env.CRON_PURGE ?? "15 4 * * *"
+  // Whether heretix-api's data sources are up to date (lib/source-status.ts): hourly, and
+  // once now, so the dashboard has an answer from the start.
+  const sourceCheckSchedule = process.env.CRON_SOURCE_CHECK ?? "20 * * * *"
+  const checkSources = () => {
+    checkSourceStatus().catch((err) => {
+      logger.error("scheduler: checkSourceStatus failed", { error: err instanceof Error ? err.message : String(err) })
+    })
+  }
 
   schedule(refreshSchedule, () => {
     runRefresh()
@@ -77,5 +86,8 @@ export function startScheduler() {
     })
   })
 
-  logger.info("scheduler started", { refreshSchedule, scanSchedule, purgeSchedule })
+  schedule(sourceCheckSchedule, checkSources)
+  checkSources()
+
+  logger.info("scheduler started", { refreshSchedule, scanSchedule, purgeSchedule, sourceCheckSchedule })
 }

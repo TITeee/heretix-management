@@ -171,6 +171,28 @@ export async function batchSearch(
   }
 }
 
+/** One of heretix-api's data sources, from GET /api/v1/sources/status (heretix-api 0.11.0 and later). */
+export type SourceStatus = {
+  source: string
+  label: string
+  state: "ok" | "failed" | "stale" | "never_run"
+  lastSuccessAt: string | null
+  lastRunAt: string | null
+  consecutiveFailures: number
+  error: string | null
+  fetchFailed: number | null
+}
+
+/** Whether each data source heretix-api collects is up to date; null from a heretix-api that does not say (404). */
+export async function getSourceStatus(): Promise<SourceStatus[] | null> {
+  const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
+  const res = await fetch(`${baseUrl}/api/v1/sources/status`, { headers, signal: AbortSignal.timeout(30_000) })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`heretix-api source status error: ${res.status} ${(await res.text()).slice(0, 200)}`)
+  const data = await res.json()
+  return Array.isArray(data.sources) ? data.sources : []
+}
+
 export async function searchVulnerabilities(params: {
   package?: string
   version?: string

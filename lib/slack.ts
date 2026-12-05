@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { getAlertSeverityTier } from "@/lib/severity"
+import type { SourceStatus } from "@/lib/heretix-api"
 
 export type AlertSummary = {
   packageName: string
@@ -221,4 +222,47 @@ export async function notifySlackRefreshFailed(params: { total: number; failed: 
     new Date().toISOString(),
   ].join("\n")
   await postToSlack(url, text)
+}
+
+/**
+ * heretix-api's data sources that started or stopped being a problem (lib/source-status.ts).
+ * Findings from a source that is failing or stale are missing or out of date, whatever
+ * the alerts say, so it is not filtered by tag or severity.
+ */
+export function buildSourceChangesMessage(
+  changes: { failing: SourceStatus[]; recovered: SourceStatus[] },
+  now = new Date(),
+): string {
+  const lines: string[] = []
+  if (changes.failing.length > 0) {
+    lines.push(`⛔ *${changes.failing.length} heretix-api data source(s) not updating*`, "")
+    for (const s of changes.failing) {
+      const since = s.lastSuccessAt ? `last updated ${s.lastSuccessAt.slice(0, 16).replace("T", " ")} UTC` : "never updated"
+      const why = s.state === "failed"
+        ? `failed ${s.consecutiveFailures} times in a row${s.error ? `: ${s.error.split(/\r?\n/)[0].slice(0, 200)}` : ""}`
+        : "no successful run within its limit"
+      lines.push(`• *${s.label}*: ${why} (${since})`)
+    }
+    lines.push("", "Findings from these sources are missing or out of date until they update. heretix-api's dashboard has the details.")
+  }
+  if (changes.recovered.length > 0) {
+    if (lines.length > 0) lines.push("")
+    lines.push(`✅ *${changes.recovered.length} heretix-api data source(s) updating again*: ${changes.recovered.map((s) => s.label).join(", ")}`)
+  }
+  lines.push("", now.toISOString())
+  return lines.join("\n")
+}
+
+/** Whether the message was sent: false when Slack is off. Throws when Slack refused it. */
+export async function notifySlackSourceChanges(changes: { failing: SourceStatus[]; recovered: SourceStatus[] }): Promise<boolean> {
+  const url = await slackWebhookUrl()
+  if (!url) return false
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: buildSourceChangesMessage(changes) }),
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!res.ok) throw new Error(`Slack returned ${res.status}`)
+  return true
 }
