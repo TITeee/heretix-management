@@ -72,6 +72,9 @@ export default function SettingsPage() {
   const [excludeInactiveKernels, setExcludeInactiveKernels] = useState(true)
   const [kernelSaving, setKernelSaving] = useState(false)
   const [kernelError, setKernelError] = useState("")
+  const [excludeUnfixed, setExcludeUnfixed] = useState(false)
+  const [unfixedSaving, setUnfixedSaving] = useState(false)
+  const [unfixedError, setUnfixedError] = useState("")
   const [aiSaving, setAiSaving] = useState(false)
   const [aiSaved, setAiSaved] = useState(false)
   const [aiSaveError, setAiSaveError] = useState("")
@@ -106,6 +109,7 @@ export default function SettingsPage() {
         setAiLanguage(data.AI_LANGUAGE ?? "")
         setScansPaused(data.SCANS_PAUSED === "true")
         setExcludeInactiveKernels(data.EXCLUDE_INACTIVE_KERNELS !== "false")
+        setExcludeUnfixed(data.EXCLUDE_UNFIXED_FINDINGS === "true")
       })
     fetch("/api/tags")
       .then((r) => r.ok ? r.json() : [])
@@ -149,6 +153,15 @@ export default function SettingsPage() {
     setKernelSaving(false)
     setKernelError(error)
     if (!error) setExcludeInactiveKernels(next)
+  }
+
+  async function toggleExcludeUnfixed() {
+    const next = !excludeUnfixed
+    setUnfixedSaving(true)
+    const error = await saveSettings({ EXCLUDE_UNFIXED_FINDINGS: next ? "true" : "false" })
+    setUnfixedSaving(false)
+    setUnfixedError(error)
+    if (!error) setExcludeUnfixed(next)
   }
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
@@ -397,6 +410,27 @@ export default function SettingsPage() {
             {kernelSaving ? "Saving..." : excludeInactiveKernels ? "Scan Inactive Kernels" : "Leave Inactive Kernels Out"}
           </Button>
           {kernelError && <p className="text-sm text-destructive">{kernelError}</p>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Unfixed Findings</CardTitle>
+          <CardDescription>
+            Leave out findings that have no fixed version and that the vendor has deferred, will not fix, or no longer supports.
+            Findings on CISA KEV or rated Critical or High by the vendor are always kept. Their open alerts are resolved by the next
+            scan and come back if the setting is switched off or the vendor&apos;s status changes. Needs heretix-api 0.11.0 or later.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm">
+            {excludeUnfixed
+              ? <span className="font-medium text-amber-700 dark:text-amber-400">Left out of scans. Each asset page shows how many.</span>
+              : <span>Shown like any other finding.</span>}
+          </p>
+          <Button type="button" variant="outline" onClick={toggleExcludeUnfixed} disabled={unfixedSaving}>
+            {unfixedSaving ? "Saving..." : excludeUnfixed ? "Show Unfixed Findings" : "Leave Unfixed Findings Out"}
+          </Button>
+          {unfixedError && <p className="text-sm text-destructive">{unfixedError}</p>}
         </CardContent>
       </Card>
         </TabsContent>

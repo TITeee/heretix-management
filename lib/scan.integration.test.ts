@@ -903,3 +903,80 @@ describe("scanAsset: scans started together", () => {
     expect(await prisma.scanJob.count({ where: { status: "completed" } })).toBe(4)
   })
 })
+
+describe("scanAsset — unfixed findings left out", () => {
+  const finding = (id: string) => ({ id, externalId: id, source: "red-hat-vex", severity: "MEDIUM", fixStatus: "deferred" })
+  const answer = (found: string[], leftOut: string[] = [], truncated = false) => [{
+    package: "openssl", version: "1:1.1.1k-19.el8_10", ecosystem: "Red Hat:8",
+    vulnerabilities: found.map(finding), total: found.length, truncated,
+    ...(leftOut.length > 0 && { excluded: leftOut.length, excludedIds: leftOut }),
+  }]
+
+  async function setup(setting?: "true" | "false") {
+    const asset = await createAsset()
+    await prisma.package.create({ data: { assetId: asset.id, name: "openssl", version: "1:1.1.1k-19.el8_10", ecosystem: "Red Hat:8", rawVersion: "1:1.1.1k-19.el8_10", source: "sbom", deps: [] } })
+    if (setting) await prisma.setting.create({ data: { key: "EXCLUDE_UNFIXED_FINDINGS", value: setting } })
+    return asset
+  }
+  const turn = (value: "true" | "false") => prisma.setting.upsert({
+    where: { key: "EXCLUDE_UNFIXED_FINDINGS" }, create: { key: "EXCLUDE_UNFIXED_FINDINGS", value }, update: { value },
+  })
+  const alerts = async () => Object.fromEntries((await prisma.alert.findMany()).map((a) => [a.externalId, a]))
+
+  beforeEach(async () => {
+    await resetDb()
+    mockedBatchSearch.mockReset().mockResolvedValue([])
+    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+  })
+
+  it("asks heretix-api to leave them out only while the setting is on", async () => {
+    const asset = await setup()
+    await scanAsset(asset.id)
+    expect(mockedBatchSearch.mock.calls[0][2]).toEqual({ excludeUnfixed: false })
+
+    await turn("true")
+    await scanAsset(asset.id)
+    expect(mockedBatchSearch.mock.calls[1][2]).toEqual({ excludeUnfixed: true })
+  })
+
+  it("resolves the open alerts named as left out at once, and counts them on the scan", async () => {
+    const asset = await setup()
+    mockedBatchSearch.mockResolvedValue(answer(["CVE-2026-0001", "CVE-2026-0002", "CVE-2026-0003"]))
+    await scanAsset(asset.id)
+    await prisma.alert.updateMany({ where: { externalId: "CVE-2026-0002" }, data: { status: "in_progress" } })
+
+    await turn("true")
+    // Cut short as well: a named finding is known to be left out all the same.
+    mockedBatchSearch.mockResolvedValue(answer(["CVE-2026-0001"], ["CVE-2026-0002", "CVE-2026-0003"], true))
+    const result = await scanAsset(asset.id)
+
+    expect(result.resolvedAlerts).toBe(1)
+    const byId = await alerts()
+    expect(byId["CVE-2026-0001"].status).toBe("open")
+    expect(byId["CVE-2026-0002"].status).toBe("in_progress")
+    expect(byId["CVE-2026-0002"].missingSince).toBeNull()
+    expect(byId["CVE-2026-0003"]).toMatchObject({
+      status: "resolved", resolveReason: "Auto-resolved: left out by the unfixed findings setting",
+    })
+    const job = await prisma.scanJob.findFirstOrThrow({ orderBy: { createdAt: "desc" } })
+    expect(job.excludedFindings).toBe(2)
+  })
+
+  it("reopens them once the setting is off, without announcing it", async () => {
+    const asset = await setup()
+    mockedBatchSearch.mockResolvedValue(answer(["CVE-2026-0003"]))
+    await scanAsset(asset.id)
+    await turn("true")
+    mockedBatchSearch.mockResolvedValue(answer([], ["CVE-2026-0003"]))
+    await scanAsset(asset.id)
+
+    await turn("false")
+    mockedBatchSearch.mockResolvedValue(answer(["CVE-2026-0003"]))
+    await scanAsset(asset.id)
+
+    const alert = (await alerts())["CVE-2026-0003"]
+    expect(alert).toMatchObject({ status: "open", resolvedAt: null, resolveReason: null })
+    const events = await prisma.alertEvent.findMany({ where: { alertId: alert.id, type: "status_changed" }, orderBy: { createdAt: "asc" } })
+    expect(events.map((e) => (e.data as { to: string }).to)).toEqual(["resolved", "open"])
+  })
+})

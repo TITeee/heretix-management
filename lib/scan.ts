@@ -9,7 +9,8 @@ import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
 import { logger } from "@/lib/logger"
 import { calculateDueDate, DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
-import { decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
+import { AUTO_RESOLVE_PREFIX, decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
+import { isUnfixedExclusionOn, UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
 
@@ -22,18 +23,13 @@ const BATCH_SIZE = 1000
 // limit of 50 counts as cut.
 const CPE_RESULT_CAP = 50
 
-/**
- * Marks a resolution the scan made on its own. Alerts closed this way are reopened
- * once the scan reports them again; a human decision carries no prefix and stands.
- */
-export const AUTO_RESOLVE_PREFIX = "Auto-resolved: "
-
 // Kept apart so the timeline, and any metric that wants only fixes, can tell
 // a package update from a data change in heretix-api.
 const RESOLVE_REASONS: Record<AbsenceCause, string> = {
   package_updated: `${AUTO_RESOLVE_PREFIX}no longer detected after the package was updated`,
   package_excluded: `${AUTO_RESOLVE_PREFIX}package is excluded from scanning`,
   kernel_inactive: `${AUTO_RESOLVE_PREFIX}installed kernel that is not the running one`,
+  unfixed_left_out: UNFIXED_LEFT_OUT_REASON,
   not_reported: `${AUTO_RESOLVE_PREFIX}no longer reported by heretix-api`,
 }
 
@@ -107,6 +103,7 @@ async function scanAssetNow(
   })
 
   const startedAt = Date.now()
+  const excludeUnfixed = await isUnfixedExclusionOn()
 
   const pkgs = asset.packages.filter(
     (p) => p.name.trim().length > 0 && p.version.trim().length > 0
@@ -288,23 +285,20 @@ async function scanAssetNow(
     }
 
     // A finding that is reported again must not stay closed because an earlier scan
-    // stopped seeing it. Only the scan's own resolutions are reverted.
-    const reopenIfAutoResolved = async (alert: (typeof existingAlerts)[number]) => {
+    // stopped seeing it. Only the scan's own resolutions are reverted. Written together
+    // once the results are in: switching the unfixed findings setting off reopens tens
+    // of thousands at once. The event keeps the time of the decision, so a change made
+    // to the alert later in this scan reads as coming after it.
+    const pendingReopen: { alert: (typeof existingAlerts)[number]; at: Date }[] = []
+    const reopenIfAutoResolved = (alert: (typeof existingAlerts)[number]) => {
       if (alert.status !== "resolved") return
       if (!alert.resolveReason?.startsWith(AUTO_RESOLVE_PREFIX)) return
-      await prisma.alert.update({
-        where: { id: alert.id },
-        data: { status: "open", resolvedAt: null, resolveReason: null },
-      })
-      await prisma.alertEvent.create({
-        data: {
-          alertId: alert.id,
-          type: "status_changed",
-          data: { from: "resolved", to: "open", reason: "Detected again by scan" },
-        },
-      })
+      pendingReopen.push({ alert, at: new Date() })
       alert.status = "open"
       reopenedCount++
+      // Coming back because the setting was switched off is not news; coming back while
+      // it is on means the finding changed (a fix, KEV, the vendor's rating or status).
+      if (alert.resolveReason === UNFIXED_LEFT_OUT_REASON && !excludeUnfixed) return
       reopenedList.push(summarize(alert, "detected again after an auto-resolve"))
     }
 
@@ -416,7 +410,7 @@ async function scanAssetNow(
       const existing = alertsByFinding.get(key)
       if (existing) {
         await updateMetadataIfChanged(existing, v)
-        await reopenIfAutoResolved(existing)
+        reopenIfAutoResolved(existing)
         await reopenIfFixAvailable(existing)
         await syncScanOnlyFields(existing, scanOnly)
         await applyRoleApplicability(existing, v, notApplicable)
@@ -449,7 +443,7 @@ async function scanAssetNow(
         // the scan reported, rather than closing it as no longer detected.
         alertsByFinding.delete(findingKey(packageName, packageVersion, alias))
         alertsByFinding.set(key, prior)
-        await reopenIfAutoResolved(prior)
+        reopenIfAutoResolved(prior)
         await reopenIfFixAvailable(prior)
         await applyRoleApplicability(prior, v, notApplicable)
         renamedCount++
@@ -560,6 +554,10 @@ async function scanAssetNow(
     const noDataEcosystems = new Set<string>()
     for (const p of unsearchablePkgs) noData.set(p.ecosystem, (noData.get(p.ecosystem) ?? 0) + 1)
 
+    /** The ids heretix-api left out of each package's findings (unfixed findings setting). */
+    const leftOut = new Map<string, Set<string>>()
+    let excludedFindings = 0
+
     for (const chunk of chunks) {
       const results = await batchSearch(
         chunk.map((p) => ({
@@ -573,9 +571,12 @@ async function scanAssetNow(
           mergeNoData(noData, batchNoData)
           for (const n of batchNoData) noDataEcosystems.add(n.ecosystem)
         },
+        { excludeUnfixed },
       )
 
       for (const r of results) {
+        excludedFindings += r.excluded ?? 0
+        if (r.excludedIds?.length) leftOut.set(packageKey(r.package, r.version), new Set(r.excludedIds))
         // Its alerts stay as they are, as for a cut package: nothing loaded cannot show they are fixed.
         if (r.ecosystem && noDataEcosystems.has(r.ecosystem)) {
           // not reconcilable
@@ -617,6 +618,24 @@ async function scanAssetNow(
       }))
     }
 
+    await writeInSlices(pendingReopen, async (slice) => {
+      // One a later step of this scan set aside keeps that status.
+      const open = slice.filter((r) => r.alert.status === "open").map((r) => r.alert.id)
+      const other = slice.filter((r) => r.alert.status !== "open").map((r) => r.alert.id)
+      await prisma.$transaction([
+        prisma.alert.updateMany({ where: { id: { in: open } }, data: { status: "open", resolvedAt: null, resolveReason: null } }),
+        prisma.alert.updateMany({ where: { id: { in: other } }, data: { resolvedAt: null, resolveReason: null } }),
+        prisma.alertEvent.createMany({
+          data: slice.map((r) => ({
+            alertId: r.alert.id,
+            type: "status_changed",
+            data: { from: "resolved", to: "open", reason: "Detected again by scan" },
+            createdAt: r.at,
+          })),
+        }),
+      ])
+    })
+
     // Alerts reported again are no longer missing.
     const reappeared = existingAlerts.filter((a) =>
       a.missingSince && seen.has(findingKey(a.packageName, a.packageVersion, a.externalId))
@@ -632,12 +651,21 @@ async function scanAssetNow(
     // queried and came back with a complete result set take part: a package that left
     // the inventory, was skipped, or hit the result cap says nothing about whether its
     // findings still apply, and a partial answer must never close a real finding.
-    // Why one vanished decides what happens to it (lib/scan-resolve.ts).
+    // Why one vanished decides what happens to it (lib/scan-resolve.ts). A finding
+    // heretix-api names as left out is known to be left out even for a cut package.
     const openAlerts = existingAlerts.filter((a) => a.status === "open" || a.status === "in_progress")
-    const absent = openAlerts.filter((a) =>
-      reconcilable.has(packageKey(a.packageName, a.packageVersion)) &&
-      !seen.has(findingKey(a.packageName, a.packageVersion, a.externalId))
+    const isLeftOut = (a: (typeof existingAlerts)[number]) =>
+      leftOut.get(packageKey(a.packageName, a.packageVersion))?.has(a.externalId) ?? false
+    const unreported = openAlerts.filter((a) =>
+      !seen.has(findingKey(a.packageName, a.packageVersion, a.externalId)) &&
+      (isLeftOut(a) || reconcilable.has(packageKey(a.packageName, a.packageVersion)))
     )
+    // Someone is working on an in-progress alert: left out or not, it stays theirs to close.
+    const absent = unreported.filter((a) => !(a.status === "in_progress" && isLeftOut(a)))
+    const stillWorkedOn = unreported.filter((a) => a.status === "in_progress" && isLeftOut(a) && a.missingSince)
+    if (stillWorkedOn.length > 0) {
+      await prisma.alert.updateMany({ where: { id: { in: stillWorkedOn.map((a) => a.id) } }, data: { missingSince: null } })
+    }
     const excludedKeys = new Set(excludedPkgs.map((p) => packageKey(p.name, p.version)))
     const updatedIds = absent.length === 0 ? new Set<string>() : new Set(
       (await prisma.alertEvent.findMany({
@@ -654,7 +682,8 @@ async function scanAssetNow(
       absent.map((a) => ({
         id: a.id,
         missingSince: a.missingSince,
-        cause: inactiveKernelKeys.has(packageKey(a.packageName, a.packageVersion)) ? "kernel_inactive"
+        cause: isLeftOut(a) ? "unfixed_left_out"
+          : inactiveKernelKeys.has(packageKey(a.packageName, a.packageVersion)) ? "kernel_inactive"
           : excludedKeys.has(packageKey(a.packageName, a.packageVersion)) ? "package_excluded"
           : updatedIds.has(a.id) ? "package_updated"
           : "not_reported",
@@ -667,10 +696,10 @@ async function scanAssetNow(
     for (const cause of Object.keys(RESOLVE_REASONS) as AbsenceCause[]) {
       const ids = decision.resolve.filter((r) => r.cause === cause).map((r) => r.id)
       if (ids.length === 0) continue
-      await prisma.alert.updateMany({
-        where: { id: { in: ids } },
+      await writeInSlices(ids, (slice) => prisma.alert.updateMany({
+        where: { id: { in: slice } },
         data: { status: "resolved", resolvedAt: now, resolveReason: RESOLVE_REASONS[cause], missingSince: null },
-      })
+      }))
       await writeInSlices(
         ids.map((id) => ({
           alertId: id,
@@ -711,7 +740,7 @@ async function scanAssetNow(
     await prisma.scanJob.update({
       where: { id: job.id },
       data: {
-        status: "completed", completedAt: new Date(), newAlerts: newAlertCount, heldAlerts: heldCount, cutPackages: cutFindings.size,
+        status: "completed", completedAt: new Date(), newAlerts: newAlertCount, heldAlerts: heldCount, cutPackages: cutFindings.size, excludedFindings,
         noDataEcosystems: noDataList(noData) ?? undefined,
       },
     })
@@ -725,6 +754,7 @@ async function scanAssetNow(
       newAlerts: newAlertCount,
       resolvedAlerts: resolvedCount,
       heldAlerts: heldCount,
+      leftOutFindings: excludedFindings,
       reopenedAlerts: reopenedCount,
       renamedAlerts: renamedCount,
       metadataUpdatedAlerts: metadataUpdatedCount,

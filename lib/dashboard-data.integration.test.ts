@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterAll } from "vitest"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { activeAlertsByAsset, activeSeverityByAsset, activeSeverityCounts, activeSlaCounts, mttrByTier, weeklyCounts } from "@/lib/dashboard-data"
+import { flows } from "@/lib/reports/history"
+import { UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 
 const DAY = 24 * 60 * 60 * 1000
 const now = new Date("2026-11-11T12:00:00Z") // a Wednesday
@@ -96,5 +98,23 @@ describe("dashboard counts from the database", () => {
     expect(rows["N/A"]).toMatchObject({ count: 1 })
     expect(rows["N/A"].avgDays).toBeCloseTo(0.5, 6)
     expect(rows.Critical).toEqual({ tier: "Critical", avgDays: 0, count: 0 })
+  })
+
+  it("does not count an alert the unfixed findings setting left out as resolved", async () => {
+    const resolved = new Date(2026, 10, 3)
+    const data = { severity: "HIGH", status: "resolved", detectedAt: new Date(2026, 10, 2), resolvedAt: resolved }
+    await alert(a1, { ...data, resolveReason: null })
+    await alert(a1, { ...data, resolveReason: UNFIXED_LEFT_OUT_REASON })
+    await prisma.alertEvent.createMany({
+      data: (await prisma.alert.findMany()).map((a) => ({
+        alertId: a.id, type: "status_changed", createdAt: resolved,
+        data: { from: "open", to: "resolved", ...(a.resolveReason && { reason: a.resolveReason }) },
+      })),
+    })
+
+    expect(await weeklyCounts("resolvedAt", [new Date(2026, 10, 2)])).toEqual([1])
+    expect((await mttrByTier()).find((r) => r.tier === "High")).toMatchObject({ count: 1 })
+    const period = { from: new Date(2026, 10, 1), to: new Date(2026, 10, 8) } as Parameters<typeof flows>[0]
+    expect((await flows(period))[0]).toMatchObject({ resolved: 1, resolvedHigh: 1 })
   })
 })

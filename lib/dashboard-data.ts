@@ -7,6 +7,7 @@
  */
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 import { emptySeverityCounts, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 
 const TIERS: SeverityTier[] = ["critical", "high", "medium", "low", "na"]
@@ -53,13 +54,21 @@ export async function activeAlertsByAsset(top = 10): Promise<{ topAssets: AssetS
   return { topAssets: ranked.map(([id, c]) => ({ name: label.get(id) ?? "", ...c })), overall }
 }
 
-/** How many alerts have `field` in each week that starts on one of `starts` (local Mondays). */
+/**
+ * How many alerts have `field` in each week that starts on one of `starts` (local Mondays).
+ * An alert left out by the unfixed findings setting was not resolved by anyone.
+ */
 export async function weeklyCounts(field: "detectedAt" | "resolvedAt", starts: Date[]): Promise<number[]> {
   return Promise.all(starts.map((start, i) => {
     const end = new Date(start)
     end.setDate(end.getDate() + 7)
     const upTo = starts[i + 1] ?? end
-    return prisma.alert.count({ where: { [field]: { gte: start, lt: upTo } } })
+    return prisma.alert.count({
+      where: {
+        [field]: { gte: start, lt: upTo },
+        ...(field === "resolvedAt" && { OR: [{ resolveReason: null }, { resolveReason: { not: UNFIXED_LEFT_OUT_REASON } }] }),
+      },
+    })
   }))
 }
 
@@ -89,6 +98,7 @@ export async function mttrByTier(): Promise<{ tier: MttrTierLabel; avgDays: numb
            avg(EXTRACT(EPOCH FROM ("resolvedAt" - "detectedAt")) / 86400.0)::float8 AS "avgDays"
     FROM "Alert"
     WHERE status = 'resolved' AND "resolvedAt" IS NOT NULL
+      AND "resolveReason" IS DISTINCT FROM ${UNFIXED_LEFT_OUT_REASON}
     GROUP BY "severityTier"`
   const byTier = new Map<SeverityTier, { count: number; sum: number }>()
   for (const r of rows) {

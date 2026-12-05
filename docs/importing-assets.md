@@ -152,6 +152,8 @@ Details of what the importer reads from an SBOM. You don't need them for everyda
 
 **Inactive kernels.** A host keeps its previous kernels after an update, and only the one it booted runs. heretix-cli (0.8.0 and later) marks the running kernel's packages (`kernel`, `kernel-core`, `kernel-modules`, `kernel-modules-core`, `kernel-modules-extra`; dpkg `linux-image-*` and `linux-modules-*`) "in use" and every other installed kernel's "not in use". A scan leaves those other kernels out, as an **Inactive kernel** on the Packages tab (Scope column and filter), and resolves their alerts with the reason "installed kernel that is not the running one"; without it each kernel CVE would be raised once per installed kernel. Nothing is left out unless the SBOM names a running kernel, so another scanner's SBOM, an older heretix-cli and an image are scanned as before. A kernel that was installed but not yet booted is left out the same way (the running one is what a scan reports). When the host boots another kernel and its SBOM is imported, the scan reopens the alerts of the one now running. On by default; Settings → Vulnerability API → **Inactive Kernels** switches it off, and the next scan of every asset reads the setting again.
 
+**Unfixed findings.** Settings → Vulnerability API → **Unfixed Findings** (off by default) leaves out findings with no fix coming from the vendor; see [alerts.md](alerts.md#scanning).
+
 **Excluded packages.** These stay in the inventory but are never scanned (`scope: excluded`), and the asset page shows why:
 
 | Reason | Meaning |

@@ -92,6 +92,10 @@ export type BatchResultItem = {
   // severe ones). Absent from heretix-api releases that cut silently at 500.
   total?: number
   truncated?: boolean
+  // With `excludeUnfixed`: how many findings were left out, and the ids they answer to.
+  // Absent from a heretix-api that does not know the option (it leaves nothing out).
+  excluded?: number
+  excludedIds?: string[]
 }
 
 /** An ecosystem heretix-api has no data for, and how many of the searched packages belong to it. */
@@ -124,10 +128,12 @@ export function batchTimeoutMs(env: string | undefined = process.env.HERETIX_API
 /**
  * `onCoverage` is told which ecosystems of the search heretix-api has no data for (its
  * `coverage.noData`); an older heretix-api does not say, and then it is not called.
+ * `excludeUnfixed` leaves out unfixed findings no fix is coming for (lib/unfixed-findings.ts).
  */
 export async function batchSearch(
   packages: BatchPackage[],
   onCoverage?: (noData: NoDataEcosystem[]) => void,
+  options: { excludeUnfixed?: boolean } = {},
 ): Promise<BatchResultItem[]> {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
   const timeoutMs = batchTimeoutMs()
@@ -137,7 +143,7 @@ export async function batchSearch(
       res = await fetch(`${baseUrl}/api/v1/vulnerabilities/search/batch`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ packages }),
+        body: JSON.stringify({ packages, ...(options.excludeUnfixed && { excludeUnfixed: true }) }),
         signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (err) {

@@ -11,6 +11,9 @@
  *  - kernel_inactive: the package is an installed kernel the host did not boot
  *    (lib/inactive-kernel.ts). Same as package_excluded, but worded as what it is,
  *    since the package is still installed and a reboot into it brings the alerts back.
+ *  - unfixed_left_out: heretix-api matched the finding and left it out because of the
+ *    Unfixed Findings setting (lib/unfixed-findings.ts) and named it. Our own
+ *    decision; resolve at once.
  *  - not_reported: nothing about the package changed, only heretix-api stopped
  *    returning the finding. That is a rejected CVE or a corrected range, but
  *    equally a broken data load that returns empty answers, which would
@@ -19,7 +22,13 @@
  *    this way closes none of them (the circuit breaker) and says so.
  */
 
-export type AbsenceCause = "package_updated" | "package_excluded" | "kernel_inactive" | "not_reported"
+export type AbsenceCause = "package_updated" | "package_excluded" | "kernel_inactive" | "unfixed_left_out" | "not_reported"
+
+/**
+ * Marks a resolution the scan made on its own. Alerts closed this way are reopened
+ * once the scan reports them again; a human decision carries no prefix and stands.
+ */
+export const AUTO_RESOLVE_PREFIX = "Auto-resolved: "
 
 /**
  * The batch search's former per-package cap. heretix-api releases that still

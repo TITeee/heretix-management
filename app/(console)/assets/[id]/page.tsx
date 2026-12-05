@@ -156,6 +156,7 @@ export default async function AssetDetailPage({
 
   // Packages heretix-api cut short: only their most severe findings are alerts.
   const cutPackages = asset.packages.filter((p) => p.findingsCut)
+  const leftOutFindings = asset.scanJobs.find((j) => j.status === "completed")?.excludedFindings ?? 0
 
   // Ecosystems the latest completed scan found heretix-api has no data for.
   const { notLoaded: noDataEcosystems, notSearchable } = splitNoData(parseNoData(asset.scanJobs.find((j) => j.status === "completed")?.noDataEcosystems))
@@ -353,6 +354,13 @@ export default async function AssetDetailPage({
             ))}
           </ul>
         </div>
+      )}
+
+      {leftOutFindings > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {leftOutFindings === 1 ? "1 finding was" : `${leftOutFindings.toLocaleString()} findings were`} left out of the last scan by the
+          Unfixed Findings setting (Settings, Vulnerability API): no fixed version, and the vendor has none coming.
+        </p>
       )}
 
       {/* Alert Summary */}

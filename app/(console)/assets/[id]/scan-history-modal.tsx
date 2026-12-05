@@ -21,6 +21,7 @@ type ScanJob = {
   newAlerts: number
   heldAlerts: number
   cutPackages: number
+  excludedFindings: number
   noDataEcosystems?: unknown
   errorMsg: string | null
 }
@@ -57,6 +58,14 @@ export function ScanHistoryModal({ scanJobs }: { scanJobs: ScanJob[] }) {
                   <div className="flex items-center gap-2">
                     {job.newAlerts > 0 && (
                       <span className="text-xs text-destructive">+{job.newAlerts} alerts</span>
+                    )}
+                    {job.excludedFindings > 0 && (
+                      <span
+                        className="text-xs text-muted-foreground"
+                        title="Findings with no fix coming that the Unfixed Findings setting left out of this scan."
+                      >
+                        {job.excludedFindings.toLocaleString()} left out
+                      </span>
                     )}
                     {job.cutPackages > 0 && (
                       <span
