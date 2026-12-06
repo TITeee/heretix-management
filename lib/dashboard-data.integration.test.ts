@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { activeAlertsByAsset, activeSeverityByAsset, activeSeverityCounts, activeSlaCounts, mttrByTier, weeklyCounts } from "@/lib/dashboard-data"
 import { flows } from "@/lib/reports/history"
-import { UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
+import { RESOLVE_REASONS } from "@/lib/scan-resolve"
 
 const DAY = 24 * 60 * 60 * 1000
 const now = new Date("2026-11-11T12:00:00Z") // a Wednesday
@@ -100,11 +100,17 @@ describe("dashboard counts from the database", () => {
     expect(rows.Critical).toEqual({ tier: "Critical", avgDays: 0, count: 0 })
   })
 
-  it("does not count an alert the unfixed findings setting left out as resolved", async () => {
+  it("counts as resolved only what was remediated, not what a scan closed without a fix", async () => {
     const resolved = new Date(2026, 10, 3)
     const data = { severity: "HIGH", status: "resolved", detectedAt: new Date(2026, 10, 2), resolvedAt: resolved }
+    // Remediated: by a person (no reason, or the reason they gave) and by a package update.
     await alert(a1, { ...data, resolveReason: null })
-    await alert(a1, { ...data, resolveReason: UNFIXED_LEFT_OUT_REASON })
+    await alert(a1, { ...data, resolveReason: "Patched by hand" })
+    await alert(a1, { ...data, resolveReason: RESOLVE_REASONS.package_updated })
+    // Closed by a scan with nothing fixed: one of each of the other reasons.
+    for (const reason of [RESOLVE_REASONS.package_excluded, RESOLVE_REASONS.kernel_inactive, RESOLVE_REASONS.unfixed_left_out, RESOLVE_REASONS.not_reported]) {
+      await alert(a1, { ...data, resolveReason: reason })
+    }
     await prisma.alertEvent.createMany({
       data: (await prisma.alert.findMany()).map((a) => ({
         alertId: a.id, type: "status_changed", createdAt: resolved,
@@ -112,9 +118,9 @@ describe("dashboard counts from the database", () => {
       })),
     })
 
-    expect(await weeklyCounts("resolvedAt", [new Date(2026, 10, 2)])).toEqual([1])
-    expect((await mttrByTier()).find((r) => r.tier === "High")).toMatchObject({ count: 1 })
+    expect(await weeklyCounts("resolvedAt", [new Date(2026, 10, 2)])).toEqual([3])
+    expect((await mttrByTier()).find((r) => r.tier === "High")).toMatchObject({ count: 3 })
     const period = { from: new Date(2026, 10, 1), to: new Date(2026, 10, 8) } as Parameters<typeof flows>[0]
-    expect((await flows(period))[0]).toMatchObject({ resolved: 1, resolvedHigh: 1 })
+    expect((await flows(period))[0]).toMatchObject({ resolved: 3, resolvedHigh: 3 })
   })
 })

@@ -7,7 +7,7 @@
  */
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
-import { UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
+import { NOT_A_FIX_REASONS } from "@/lib/scan-resolve"
 import { emptySeverityCounts, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 
 const TIERS: SeverityTier[] = ["critical", "high", "medium", "low", "na"]
@@ -56,7 +56,8 @@ export async function activeAlertsByAsset(top = 10): Promise<{ topAssets: AssetS
 
 /**
  * How many alerts have `field` in each week that starts on one of `starts` (local Mondays).
- * An alert left out by the unfixed findings setting was not resolved by anyone.
+ * Resolved counts only what was remediated: not an alert the scan closed for another reason
+ * (NOT_A_FIX_REASONS).
  */
 export async function weeklyCounts(field: "detectedAt" | "resolvedAt", starts: Date[]): Promise<number[]> {
   return Promise.all(starts.map((start, i) => {
@@ -66,7 +67,7 @@ export async function weeklyCounts(field: "detectedAt" | "resolvedAt", starts: D
     return prisma.alert.count({
       where: {
         [field]: { gte: start, lt: upTo },
-        ...(field === "resolvedAt" && { OR: [{ resolveReason: null }, { resolveReason: { not: UNFIXED_LEFT_OUT_REASON } }] }),
+        ...(field === "resolvedAt" && { OR: [{ resolveReason: null }, { resolveReason: { notIn: NOT_A_FIX_REASONS } }] }),
       },
     })
   }))
@@ -91,14 +92,14 @@ export async function activeSlaCounts(now: Date = new Date()): Promise<(Severity
 export type MttrTierLabel = "Critical" | "High" | "Medium" | "Low" | "N/A"
 const MTTR_LABEL: Record<SeverityTier, MttrTierLabel> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "N/A" }
 
-/** Resolved alerts per tier, with the average days from detection to resolution. */
+/** Remediated alerts per tier (NOT_A_FIX_REASONS are left out), with the average days from detection to resolution. */
 export async function mttrByTier(): Promise<{ tier: MttrTierLabel; avgDays: number; count: number }[]> {
   const rows = await prisma.$queryRaw<{ tier: string | null; count: bigint; avgDays: number | null }[]>`
     SELECT "severityTier" AS tier, count(*) AS count,
            avg(EXTRACT(EPOCH FROM ("resolvedAt" - "detectedAt")) / 86400.0)::float8 AS "avgDays"
     FROM "Alert"
     WHERE status = 'resolved' AND "resolvedAt" IS NOT NULL
-      AND "resolveReason" IS DISTINCT FROM ${UNFIXED_LEFT_OUT_REASON}
+      AND ("resolveReason" IS NULL OR "resolveReason" <> ALL(${NOT_A_FIX_REASONS}))
     GROUP BY "severityTier"`
   const byTier = new Map<SeverityTier, { count: number; sum: number }>()
   for (const r of rows) {

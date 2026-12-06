@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db"
-import { AUTO_RESOLVE_PREFIX } from "@/lib/scan-resolve"
+import { RESOLVE_REASONS } from "@/lib/scan-resolve"
 
 /**
  * The "Unfixed Findings" setting: leave out findings that have no fixed version and that
@@ -11,11 +11,8 @@ import { AUTO_RESOLVE_PREFIX } from "@/lib/scan-resolve"
  */
 export const EXCLUDE_UNFIXED_FINDINGS_KEY = "EXCLUDE_UNFIXED_FINDINGS"
 
-/**
- * Why a scan resolved a left-out alert. Nothing was fixed, so the counts of resolved
- * alerts (dashboard, reports) leave these out.
- */
-export const UNFIXED_LEFT_OUT_REASON = `${AUTO_RESOLVE_PREFIX}left out by the unfixed findings setting`
+/** Why a scan resolved a left-out alert. Nothing was fixed (see NOT_A_FIX_REASONS in lib/scan-resolve.ts). */
+export const UNFIXED_LEFT_OUT_REASON = RESOLVE_REASONS.unfixed_left_out
 
 export async function isUnfixedExclusionOn(): Promise<boolean> {
   const row = await prisma.setting.findUnique({ where: { key: EXCLUDE_UNFIXED_FINDINGS_KEY }, select: { value: true } })

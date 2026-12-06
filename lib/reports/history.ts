@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db"
-import { UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
+import { NOT_A_FIX_REASONS } from "@/lib/scan-resolve"
 import { IGNORE_REASONS } from "@/lib/vex"
 import type { ReportPeriod } from "./period"
 
@@ -110,7 +110,7 @@ export type Flows = {
   detected: number
   /**
    * Findings resolved in the period (each once, however often it was resolved and reopened),
-   * not counting those the unfixed findings setting left out.
+   * not counting those a scan closed without a fix (NOT_A_FIX_REASONS in lib/scan-resolve.ts).
    */
   resolved: number
   /** Of those, the ones with a due date, and the ones resolved by it. */
@@ -146,7 +146,7 @@ export async function flows(period: ReportPeriod): Promise<Flows[]> {
         SELECT DISTINCT ON (e."alertId") e."alertId", e."createdAt" AS at
         FROM "AlertEvent" e
         WHERE e.type = ANY(${STATUS_EVENTS}) AND e.data->>'to' = 'resolved'
-          AND e.data->>'reason' IS DISTINCT FROM ${UNFIXED_LEFT_OUT_REASON}
+          AND (e.data->>'reason' IS NULL OR e.data->>'reason' <> ALL(${NOT_A_FIX_REASONS}))
           AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
         ORDER BY e."alertId", e."createdAt" DESC
       )
@@ -168,7 +168,7 @@ export async function flows(period: ReportPeriod): Promise<Flows[]> {
         SELECT DISTINCT ON (e."alertId") e."alertId", e."createdAt" AS at
         FROM "AlertEvent" e
         WHERE e.type = ANY(${STATUS_EVENTS}) AND e.data->>'to' = 'resolved'
-          AND e.data->>'reason' IS DISTINCT FROM ${UNFIXED_LEFT_OUT_REASON}
+          AND (e.data->>'reason' IS NULL OR e.data->>'reason' <> ALL(${NOT_A_FIX_REASONS}))
           AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
         ORDER BY e."alertId", e."createdAt" DESC
       )

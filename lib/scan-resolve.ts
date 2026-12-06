@@ -30,6 +30,32 @@ export type AbsenceCause = "package_updated" | "package_excluded" | "kernel_inac
  */
 export const AUTO_RESOLVE_PREFIX = "Auto-resolved: "
 
+// Kept apart so the timeline, and any metric that wants only fixes, can tell
+// a package update from a data change in heretix-api.
+export const RESOLVE_REASONS: Record<AbsenceCause, string> = {
+  package_updated: `${AUTO_RESOLVE_PREFIX}no longer detected after the package was updated`,
+  package_excluded: `${AUTO_RESOLVE_PREFIX}package is excluded from scanning`,
+  kernel_inactive: `${AUTO_RESOLVE_PREFIX}installed kernel that is not the running one`,
+  unfixed_left_out: `${AUTO_RESOLVE_PREFIX}left out by the unfixed findings setting`,
+  not_reported: `${AUTO_RESOLVE_PREFIX}no longer reported by heretix-api`,
+}
+
+/**
+ * The reasons for which a scan resolved an alert that nobody fixed. The dashboard's
+ * resolved trend and time to resolve, and the reports' resolved counts, leave these
+ * out: what they say is how much was remediated, and a package set aside, a kernel the
+ * host did not boot, a finding the setting leaves out, and one heretix-api stopped
+ * reporting (a rejected CVE, a corrected range) are not remediation. A package update
+ * and a person's decision count. The stored reason decides, so past resolutions are
+ * counted the same way.
+ */
+export const NOT_A_FIX_REASONS: string[] = [
+  RESOLVE_REASONS.package_excluded,
+  RESOLVE_REASONS.kernel_inactive,
+  RESOLVE_REASONS.unfixed_left_out,
+  RESOLVE_REASONS.not_reported,
+]
+
 /**
  * The batch search's former per-package cap. heretix-api releases that still
  * apply it cut there silently, so an answer of this size may be missing

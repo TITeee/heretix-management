@@ -465,7 +465,7 @@ export default async function DashboardPage({
                     </button>
                   } />
                   <TooltipContent side="right" className="max-w-xs text-left">
-                    <p>Average days from detection to resolution for resolved alerts, by severity.</p>
+                    <p>Average days from detection to resolution for resolved alerts, by severity. Alerts a scan closed without a fix (excluded package, inactive kernel, no longer reported by heretix-api) are not counted.</p>
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -543,6 +543,7 @@ export default async function DashboardPage({
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">New vs Resolved Alerts (8 weeks)</CardTitle>
+          <p className="text-xs text-muted-foreground">Resolved counts alerts closed by an update or by a person, not those a scan closed without a fix.</p>
         </CardHeader>
         <CardContent>
           <AlertsTrend data={trendData} />

@@ -9,7 +9,7 @@ import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
 import { logger } from "@/lib/logger"
 import { calculateDueDate, DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
-import { AUTO_RESOLVE_PREFIX, decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
+import { AUTO_RESOLVE_PREFIX, RESOLVE_REASONS, decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
 import { isUnfixedExclusionOn, UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
@@ -22,16 +22,6 @@ const BATCH_SIZE = 1000
 // isCompleteBatchResult); the CPE endpoint does not, so a result at its default
 // limit of 50 counts as cut.
 const CPE_RESULT_CAP = 50
-
-// Kept apart so the timeline, and any metric that wants only fixes, can tell
-// a package update from a data change in heretix-api.
-const RESOLVE_REASONS: Record<AbsenceCause, string> = {
-  package_updated: `${AUTO_RESOLVE_PREFIX}no longer detected after the package was updated`,
-  package_excluded: `${AUTO_RESOLVE_PREFIX}package is excluded from scanning`,
-  kernel_inactive: `${AUTO_RESOLVE_PREFIX}installed kernel that is not the running one`,
-  unfixed_left_out: UNFIXED_LEFT_OUT_REASON,
-  not_reported: `${AUTO_RESOLVE_PREFIX}no longer reported by heretix-api`,
-}
 
 // Findings are keyed on package name + version + externalId. Ecosystem is left out
 // because heretix-api may report a different one for the same finding between scans.
