@@ -280,6 +280,36 @@ describe("scanAsset — Alert.sourcePackage (display-only grouping label)", () =
     expect(await component("CVE-2026-9102")).toBe("Windows NTFS")
   })
 
+  it("keeps an alert's sources and AlmaLinux advisory current, as an advisory imported later joins them", async () => {
+    const asset = await createAsset()
+    await prisma.package.create({
+      data: {
+        assetId: asset.id, name: "rsyslog", version: "8.2102.0-15.el8_10.4", rawVersion: "8.2102.0-15.el8_10.4",
+        ecosystem: "AlmaLinux:8", source: "sbom", deps: [],
+      },
+    })
+    const answer = (sources: string[], aliases: string[]) => [{
+      package: "rsyslog", version: "8.2102.0-15.el8_10.4", ecosystem: "AlmaLinux:8", total: 1, truncated: false,
+      vulnerabilities: [{
+        id: "m1", externalId: "CVE-2026-92709", source: "nvd", sources, aliases,
+        severity: "HIGH", cvssScore: 7.5, cvssVector: null, summary: null, publishedAt: null,
+        approximateMatch: false, isKev: false, epssScore: null, epssPercentile: null, fixedVersion: "0:8.2102.0-15.el8_10.5",
+      }],
+    }]
+    const alert = () => prisma.alert.findFirstOrThrow({ where: { assetId: asset.id, externalId: "CVE-2026-92709" } })
+
+    // Red Hat's data only, before AlmaLinux's advisory is imported.
+    mockedBatchSearch.mockResolvedValue(answer(["red-hat-vex"], ["CVE-2026-92709"]))
+    await scanAsset(asset.id)
+    expect(await alert()).toMatchObject({ sources: ["red-hat-vex"], distroAdvisory: null })
+
+    mockedBatchSearch.mockResolvedValue(answer(["red-hat-vex", "osv"], ["CVE-2026-92709", "ALSA-2026:106287"]))
+    await scanAsset(asset.id)
+    expect(await alert()).toMatchObject({ sources: ["red-hat-vex", "osv"], distroAdvisory: "ALSA-2026:106287" })
+    // Not a change to the finding: no timeline event beyond the detection.
+    expect(await prisma.alertEvent.count({ where: { alertId: (await alert()).id } })).toBe(1)
+  })
+
   it("leaves sourcePackage null when the package has no source-package split", async () => {
     const asset = await createAsset()
     await prisma.package.create({

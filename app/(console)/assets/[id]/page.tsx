@@ -20,7 +20,8 @@ import { DeleteAssetButton } from "./delete-asset-button"
 import { AddPackageDialog } from "./add-package-dialog"
 import { PackagesView } from "./source-packages-table"
 import { AlertSummaryBlock, AlertViewProvider } from "@/components/assets/alert-view"
-import { findingSummary, findingsBySource } from "@/lib/source-view"
+import { findingSummary, findingsBySource, sourceOfAlert } from "@/lib/source-view"
+import { countFixSources, countFixSourcesByFinding, distroName } from "@/lib/fix-source"
 import { ScanHistoryModal } from "./scan-history-modal"
 import { PackageHistoryModal } from "./package-history-modal"
 import { DependencyGraphLoader } from "./dependency-graph-loader"
@@ -133,12 +134,23 @@ export default async function AssetDetailPage({
   // Open Alert Summary block on this same page.
   const alertRows = await prisma.alert.findMany({
     where: { assetId: id, status: { in: ["open", "in_progress"] } },
-    select: { packageName: true, packageVersion: true, severity: true, cvssScore: true, findingKey: true, sourcePackage: true, isKev: true },
+    select: {
+      packageName: true, packageVersion: true, severity: true, cvssScore: true, findingKey: true, sourcePackage: true, isKev: true,
+      ecosystem: true, fixedVersion: true, distroAdvisory: true,
+    },
   })
   // The same alerts counted as findings, for the source view (lib/source-view.ts).
   const sourceFindings = findingsBySource(alertRows)
   const sourceSummary = findingSummary(alertRows)
   const pkgAlertMap = countSeverityByKey(alertRows, (a) => `${a.packageName}::${a.packageVersion}`)
+  // AlmaLinux / Rocky Linux: whose advisory each fix rests on (lib/fix-source.ts), per package
+  // and, counted as findings, per source package. Empty for any other asset.
+  const pkgFixSources = countFixSources(alertRows, (a) => `${a.packageName}::${a.packageVersion}`)
+  const sourceFixSources = countFixSourcesByFinding(alertRows, sourceOfAlert)
+  const fixSourceEcosystem = alertRows.find((a) => distroName(a.ecosystem))?.ecosystem
+  const fixSources = fixSourceEcosystem && sourceFixSources.size > 0
+    ? { counts: Object.fromEntries(sourceFixSources), ecosystem: fixSourceEcosystem }
+    : undefined
   // The Services tab needs heretix-cli's runtime facts (read from /proc on a host);
   // an image, another scanner's SBOM or an older one has none.
   const hasRuntimeFacts = asset.packages.some(p => p.inUse !== null)
@@ -151,6 +163,7 @@ export default async function AssetDetailPage({
       ...p,
       alertCount: s.critical + s.high + s.medium + s.low + s.na,
       alertSeverities: s,
+      fixSources: pkgFixSources.get(`${p.name}::${p.version}`),
     }
   })
 
@@ -427,7 +440,7 @@ export default async function AssetDetailPage({
           </TabsContent>
         )}
         <TabsContent value="packages">
-          <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} /></CardContent></Card>
+          <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} fixSources={fixSources} /></CardContent></Card>
         </TabsContent>
         <TabsContent value="graph">
           <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>

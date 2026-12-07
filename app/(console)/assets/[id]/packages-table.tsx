@@ -28,6 +28,8 @@ import { SEVERITY_COLORS } from "@/lib/severity"
 import { DOMAIN_CONTROLLER_FEATURE, isWindowsServerOs, rolesNotInstalled, WINDOWS_FEATURE_ROLES } from "@/lib/windows-roles"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { sourcePackageToShow } from "@/lib/remediation"
+import { type FixSourceCounts } from "@/lib/fix-source"
+import { FixSourceCountsCell } from "@/components/alerts/fix-source-badge"
 import { ArrowUpDown, ChevronDown, ChevronRight, ExternalLink, Pencil, Trash2, X } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -85,6 +87,8 @@ type PackageRow = {
   findingsReturned?: number | null
   alertCount: number
   alertSeverities: { critical: number; high: number; medium: number; low: number; na: number }
+  /** AlmaLinux / Rocky Linux: the open alerts' fixes by whose advisory they rest on (lib/fix-source.ts). */
+  fixSources?: FixSourceCounts
 }
 
 /**
@@ -586,7 +590,28 @@ function sortableHeader(label: string) {
   }
 }
 
-function buildColumns(assetId: string): ColumnDef<PackageRow>[] {
+/**
+ * The Fix source column: how many of a package's open alerts with a fix rest on the distro's
+ * own advisory and how many on Red Hat's only. Sorted by the second, which dnf may not list.
+ */
+export function fixSourceColumn<R>(counts: (row: R) => FixSourceCounts | undefined, ecosystem: (row: R) => string): ColumnDef<R> {
+  return {
+    id: "fixSource",
+    accessorFn: (row) => {
+      const c = counts(row)
+      return c ? c.redHat * 100_000 + c.distro : undefined
+    },
+    sortUndefined: "last",
+    header: ({ column }) => (
+      <Button variant="ghost" size="sm" onClick={() => column.toggleSorting()} title="Whose advisory the fixes of the open alerts rest on: the distribution's own, or Red Hat's only">
+        Fix source <ArrowUpDown className="ml-1 h-3 w-3" />
+      </Button>
+    ),
+    cell: ({ row }) => <FixSourceCountsCell counts={counts(row.original)} ecosystem={ecosystem(row.original)} />,
+  }
+}
+
+function buildColumns(assetId: string, showFixSource: boolean): ColumnDef<PackageRow>[] {
   return [
     {
       accessorKey: "name",
@@ -742,6 +767,7 @@ function buildColumns(assetId: string): ColumnDef<PackageRow>[] {
         )
       },
     },
+    ...(showFixSource ? [fixSourceColumn<PackageRow>((r) => r.fixSources, (r) => r.ecosystem)] : []),
     {
       id: "actions",
       cell: ({ row }) =>
@@ -756,7 +782,9 @@ function buildColumns(assetId: string): ColumnDef<PackageRow>[] {
 }
 
 export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: string }) {
-  const columns = useMemo(() => buildColumns(assetId), [assetId])
+  // Only an asset with AlmaLinux or Rocky Linux packages has fix sources to show.
+  const showFixSource = useMemo(() => data.some((p) => p.fixSources), [data])
+  const columns = useMemo(() => buildColumns(assetId, showFixSource), [assetId, showFixSource])
 
   const [ecosystemFilter, setEcosystemFilter] = useState<Set<string>>(new Set())
   const [sourceFilter, setSourceFilter] = useState<Set<string>>(new Set())

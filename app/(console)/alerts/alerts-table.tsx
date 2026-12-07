@@ -17,6 +17,8 @@ import { AlertDetailSheet, StatusIcon, statusColorClass, statusSelectStyle, Stat
 import { formatDaysUntilDue, getSlaStatus } from "@/lib/sla"
 import { distroPriorityLabel, distroPrioritySortKey } from "@/lib/distro-priority"
 import { fixStatusLabel, fixStatusSortKey } from "@/lib/fix-status"
+import { fixSourceOf } from "@/lib/fix-source"
+import { FixSourceBadge } from "@/components/alerts/fix-source-badge"
 import {
   Select,
   SelectContent,
@@ -152,19 +154,32 @@ function GroupedPackageCell({ groupId, sourcePackage, version, members }: {
 
 // Whether a fixed version is known for the alert: a check, with the version in the tooltip, and
 // nothing when there is none. A collapsed source-package row stands for several alerts that can differ,
-// so it shows a check only when every one has a fix, and "n/N" when some do.
+// so it shows a check only when every one has a fix, and "n/N" when some do. On AlmaLinux and Rocky
+// Linux, a label says whose advisory the fix rests on (lib/fix-source.ts); a group's members share
+// one source package and CVE, so one fixed by the distro's own advisory decides for all.
 function FixedInCell({ alert }: { alert: Alert }) {
   const members = alert._groupMembers ?? [alert]
   const fixed = members.filter((m) => m.fixedVersion)
   const versions = [...new Set(fixed.map((m) => m.fixedVersion as string))]
   if (fixed.length === 0) return null
+  const sources = fixed.map((m) => fixSourceOf(m)).filter((s) => s !== null)
+  const source = sources.includes("distro") ? "distro" : sources[0] ?? null
+  const badge = source && <FixSourceBadge source={source} ecosystem={alert.ecosystem} className="mt-0.5" />
   if (fixed.length === members.length) {
-    return <span title={`Fixed version: ${versions.join(", ")}`}><Check className="h-4 w-4 text-green-600 dark:text-green-400" /></span>
+    return (
+      <div className="flex flex-col items-center">
+        <span title={`Fixed version: ${versions.join(", ")}`}><Check className="h-4 w-4 text-green-600 dark:text-green-400" /></span>
+        {badge}
+      </div>
+    )
   }
   return (
-    <span className="text-xs text-muted-foreground" title={`${fixed.length} of ${members.length} have a fixed version: ${versions.join(", ")}`}>
-      {fixed.length}/{members.length}
-    </span>
+    <div className="flex flex-col items-center">
+      <span className="text-xs text-muted-foreground" title={`${fixed.length} of ${members.length} have a fixed version: ${versions.join(", ")}`}>
+        {fixed.length}/{members.length}
+      </span>
+      {badge}
+    </div>
   )
 }
 

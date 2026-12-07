@@ -91,6 +91,17 @@ Distro Rating, Component and Fix Status are set by a scan, not by Refresh Metada
 
 The asset page's **Open Alert Summary** has a **Binary / Source** switch. **Binary** counts every alert, per binary package. **Source** counts findings: one per source package, version and vulnerability, which is what a row of the Alerts list is, so a CVE reported against twelve packages built from one source counts once, and each number is the number of rows its link opens. The Packages tab follows the switch: in **Source** it lists one row per source package with its binary packages and its findings by severity, linking to the Alerts list narrowed to that source package. A package with no source package (a language package) is its own. The choice is kept in the address (`?view=source`). The **Open Alerts** button at the top of the page keeps counting alerts, since the list it opens shows alerts.
 
+## AlmaLinux and Rocky Linux: whose advisory a fix rests on
+
+AlmaLinux and Rocky Linux publish advisories (ALSA, RLSA) only for what they have fixed, so heretix-api also matches them against Red Hat's own data, which says what is unfixed and fixes Red Hat shipped first. A fixed version can therefore come from either, and only the distribution's own advisory is what `dnf updateinfo` lists. Each alert with a fixed version is marked:
+
+| Mark | Meaning |
+|---|---|
+| **AlmaLinux** / **Rocky Linux** | The distribution's own advisory matched the installed package. The fix is in its repositories, and `dnf updateinfo` lists it |
+| **Red Hat only** | Only Red Hat's advisory names the fix. The distribution may not have released it yet, or may have released the package before publishing its advisory (`dnf check-update` shows it, `dnf updateinfo` does not) |
+
+The mark is on the Alerts list (under **Fix available**), in the detail panel (**Fix source**, with the advisory linked to the distribution's errata page), and on the Packages tab (**Fix source**: how many of the package's open alerts with a fix have each mark; counted as findings in the Source view). Alerts with no fixed version get no mark: their fix status is Red Hat's, as the detail panel says. A scan keeps the mark current, so an advisory imported after an alert was raised changes it on the next scan.
+
 ## Remediation
 
 Every asset page (container image, host, or appliance) opens on a **Remediation** tab that groups its open and in-progress alerts by the change that fixes them, instead of listing one row per finding. Every alert lands in exactly one group; a group is only a view, and every decision is applied to the alerts inside it.

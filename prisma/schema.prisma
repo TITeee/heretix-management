@@ -214,6 +214,11 @@ model Alert {
   // "Windows Kernel"; null where the source gives none). Display only. Same
   // lifecycle as distroPriority: per package match, so only a scan sets it.
   component         String?
+  // The AlmaLinux or Rocky Linux advisory (ALSA-2026:106287, RLSA-...) that
+  // matched the installed package, from the finding's aliases; null for any
+  // other ecosystem, and when only Red Hat's data matched (lib/fix-source.ts).
+  // Same lifecycle as distroPriority: per package match, so only a scan sets it.
+  distroAdvisory    String?
   // Computed by PostgreSQL from the columns above (GENERATED ALWAYS AS ...
   // STORED, migration 20261020120000_add_alert_derived_columns), so every
   // write path keeps them right and the Alerts list can filter, group and

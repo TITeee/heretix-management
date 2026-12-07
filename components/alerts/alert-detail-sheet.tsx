@@ -37,6 +37,8 @@ import { cvssVersionLabel } from "@/lib/cvss"
 import { TagBadge } from "@/components/tags/tag-badge"
 import { distroPriorityLabel } from "@/lib/distro-priority"
 import { fixStatusLabel, borrowedFixStatusNote } from "@/lib/fix-status"
+import { distroAdvisoryUrl, distroName, fixSourceOf } from "@/lib/fix-source"
+import { FixSourceBadge, fixSourceHint } from "@/components/alerts/fix-source-badge"
 import { IGNORE_REASONS, IGNORE_REASON_HINTS, isIgnoreReason } from "@/lib/vex"
 
 // Minimum Alert fields required by the detail sheet
@@ -65,6 +67,8 @@ export type SheetAlert = {
   // Set aside by a scan because the server does not run the role this CVE is in.
   notApplicableByScan?: boolean
   fixedVersion?: string | null
+  /** The AlmaLinux / Rocky Linux advisory that matched (lib/fix-source.ts); absent when the caller did not load it. */
+  distroAdvisory?: string | null
   approximateMatch?: boolean
   distroPriority?: string | null
   // The part of the product the vendor says the CVE is in (Windows Server: "Role: DNS Server").
@@ -1297,6 +1301,7 @@ export function AlertDetailSheet({
                     <span className="font-mono text-xs font-semibold text-green-700 dark:text-green-400">{alert.fixedVersion}</span>
                   </div>
                 )}
+                <FixSourceRow alert={alert} />
                 {/* Can appear next to "Fixed in" when Red Hat's OVAL and VEX feeds
                     disagree; both are shown as published. */}
                 {alert.fixStatus && (
@@ -1576,5 +1581,30 @@ export function AlertDetailSheet({
 
       </SheetContent>
     </Sheet>
+  )
+}
+
+/**
+ * Whose advisory an AlmaLinux or Rocky Linux alert's fix rests on (lib/fix-source.ts): the
+ * distro's own, linked to its errata page, or Red Hat's only, which dnf may not list yet.
+ */
+function FixSourceRow({ alert }: { alert: { ecosystem: string; fixedVersion?: string | null; distroAdvisory?: string | null } }) {
+  const source = fixSourceOf(alert)
+  const distro = distroName(alert.ecosystem)
+  if (!source || !distro) return null
+  const url = alert.distroAdvisory ? distroAdvisoryUrl(alert.ecosystem, alert.distroAdvisory) : null
+  return (
+    <div className="flex items-start gap-2">
+      <span className="w-28 text-muted-foreground shrink-0">Fix source</span>
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <FixSourceBadge source={source} ecosystem={alert.ecosystem} />
+          {alert.distroAdvisory && (url
+            ? <a href={url} target="_blank" rel="noopener noreferrer" className="font-mono text-xs hover:underline">{alert.distroAdvisory}</a>
+            : <span className="font-mono text-xs">{alert.distroAdvisory}</span>)}
+        </div>
+        <p className="text-xs text-muted-foreground">{fixSourceHint(source, distro)}</p>
+      </div>
+    </div>
   )
 }

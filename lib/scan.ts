@@ -13,6 +13,7 @@ import { AUTO_RESOLVE_PREFIX, RESOLVE_REASONS, decideAbsentAlerts, isCompleteBat
 import { isUnfixedExclusionOn, UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
+import { distroAdvisoryOf } from "@/lib/fix-source"
 
 const BATCH_SIZE = 1000
 
@@ -173,6 +174,8 @@ async function scanAssetNow(
         fixStatus: true,
         fixStatusDetail: true,
         component: true,
+        sources: true,
+        distroAdvisory: true,
         reopenOnFix: true,
         notApplicableByScan: true,
         missingSince: true,
@@ -264,11 +267,16 @@ async function scanAssetNow(
 
     // Fields only a scan knows: sourcePackage comes from the inventory, and
     // distroPriority / fixStatus from a package-level match that the daily
-    // metadata refresh (a CVE-level lookup) never sees. Kept current without
-    // a timeline event, since none is a change to the finding itself.
-    type ScanOnlyFields = Pick<(typeof existingAlerts)[number], "sourcePackage" | "distroPriority" | "fixStatus" | "fixStatusDetail" | "component">
+    // metadata refresh (a CVE-level lookup) never sees. So do the sources that
+    // matched and the distro's own advisory among them (lib/fix-source.ts): an
+    // AlmaLinux advisory imported after the alert was raised joins them here.
+    // Kept current without a timeline event, since none is a change to the
+    // finding itself.
+    type ScanOnlyFields = Pick<(typeof existingAlerts)[number], "sourcePackage" | "distroPriority" | "fixStatus" | "fixStatusDetail" | "component" | "sources" | "distroAdvisory">
+    const sameValue = (a: unknown, b: unknown) =>
+      Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b
     const syncScanOnlyFields = async (alert: (typeof existingAlerts)[number], fields: ScanOnlyFields) => {
-      const unchanged = (Object.keys(fields) as (keyof ScanOnlyFields)[]).every((k) => alert[k] === fields[k])
+      const unchanged = (Object.keys(fields) as (keyof ScanOnlyFields)[]).every((k) => sameValue(alert[k], fields[k]))
       if (unchanged) return
       await prisma.alert.update({ where: { id: alert.id }, data: fields })
       Object.assign(alert, fields)
@@ -393,6 +401,8 @@ async function scanAssetNow(
         component: v.component ?? null,
         fixStatus: v.fixStatus ?? null,
         fixStatusDetail: v.fixStatusDetail ?? null,
+        sources: v.sources?.length ? v.sources : [v.source || fallbackSource],
+        distroAdvisory: distroAdvisoryOf(ecosystem, v.aliases),
       }
       seen.add(key)
       const notApplicable = roleNotInstalled(v.requiresFeatures, windowsFeaturesByKey.get(packageKey(packageName, packageVersion)) ?? [])
@@ -466,7 +476,6 @@ async function scanAssetNow(
         ecosystem,
         externalId,
         ...scanOnly,
-        sources: v.sources?.length ? v.sources : [v.source || fallbackSource],
         cvssScore,
         cvssVector,
         severity,

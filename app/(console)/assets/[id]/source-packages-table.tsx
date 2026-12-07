@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SEVERITY_COLORS, type SeverityCounts } from "@/lib/severity"
 import { buildSourceRows, type SourceRow } from "@/lib/source-view"
-import { PackagesTable, sourcePackageOf } from "./packages-table"
+import { PackagesTable, fixSourceColumn, sourcePackageOf } from "./packages-table"
+import { type FixSourceCounts } from "@/lib/fix-source"
 import { useAlertView } from "@/components/assets/alert-view"
 
 type Packages = React.ComponentProps<typeof PackagesTable>["data"]
@@ -32,7 +33,9 @@ const BADGES: { tier: keyof SeverityCounts; key: string; color: string; text: st
   { tier: "na", key: "UNKNOWN", color: SEVERITY_COLORS.na, text: "text-neutral-900" },
 ]
 
-function buildColumns(assetId: string): ColumnDef<SourceRow>[] {
+type FixSources = { counts: Record<string, FixSourceCounts>; ecosystem: string }
+
+function buildColumns(assetId: string, fixSources: FixSources | undefined): ColumnDef<SourceRow>[] {
   return [
     {
       accessorKey: "name",
@@ -80,6 +83,7 @@ function buildColumns(assetId: string): ColumnDef<SourceRow>[] {
         )
       },
     },
+    ...(fixSources ? [fixSourceColumn<SourceRow>((r) => fixSources.counts[r.name], () => fixSources.ecosystem)] : []),
   ]
 }
 
@@ -87,10 +91,16 @@ function buildColumns(assetId: string): ColumnDef<SourceRow>[] {
  * The asset's packages, as the alert view says: per binary package (the Packages table), or one
  * row per source package with its findings.
  */
-export function PackagesView({ data, assetId, findings }: { data: Packages; assetId: string; findings: Record<string, SeverityCounts> }) {
+export function PackagesView({ data, assetId, findings, fixSources }: {
+  data: Packages
+  assetId: string
+  findings: Record<string, SeverityCounts>
+  /** AlmaLinux / Rocky Linux: findings with a fix by whose advisory they rest on, per source package. */
+  fixSources?: FixSources
+}) {
   const { view } = useAlertView()
   const rows = useMemo(() => buildSourceRows(data, sourcePackageOf, findings), [data, findings])
-  const columns = useMemo(() => buildColumns(assetId), [assetId])
+  const columns = useMemo(() => buildColumns(assetId, fixSources), [assetId, fixSources])
   if (view === "binary") return <PackagesTable data={data} assetId={assetId} />
   return (
     <DataTable

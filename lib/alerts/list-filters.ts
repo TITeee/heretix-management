@@ -30,6 +30,8 @@ export type Alert = {
   vexJustification?: string | null
   ignoreReason?: string | null
   fixedVersion?: string | null
+  /** The AlmaLinux / Rocky Linux advisory that matched (lib/fix-source.ts). */
+  distroAdvisory?: string | null
   packageDirect?: boolean | null
   packageExists?: boolean
   /** The package's runtime facts from the last SBOM (Package.inUse, usedBy, needsRestart); null or absent when not determined. */
