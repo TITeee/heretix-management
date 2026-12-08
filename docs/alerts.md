@@ -114,7 +114,7 @@ Every asset page (container image, host, or appliance) opens on a **Remediation*
 | Upgrade a direct dependency | A vulnerable package that the project depends on directly |
 | Upgrade through direct dependencies | A vulnerable transitive package, under the direct dependencies that pull it in (from the SBOM's dependency graph). The version to raise them to is not worked out |
 | Rebuild Go binaries | Findings in Go's standard library (`stdlib`), fixed by building with a newer Go |
-| Update a product | A product registered by hand or by CSV import (appliance firmware, software outside a package manager), and a Windows Server release from a heretix-cli SBOM |
+| Update a product | A product registered by hand or by CSV import (appliance firmware, software outside a package manager), a Windows Server release from a heretix-cli SBOM, and Node.js or Python that heretix-cli found outside a package manager |
 | Update a package | A language package whose place in the dependency graph is unknown |
 
 Changes are ordered with KEV first, then by the worst severity, then by the number of findings. Each shows the fixed versions and lists its alerts, with the component each is in (for a Windows Server, Microsoft's tag); click one to open the detail panel. A group's alerts are loaded when it is expanded, the most urgent 100 first (KEV, then severity, then CVSS), with *Show more* for the rest, so a group of tens of thousands of alerts (an outdated kernel) opens at once.

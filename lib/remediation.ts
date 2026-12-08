@@ -283,8 +283,10 @@ export function buildRemediationPlan(
     // Checked first: an appliance's findings come back with an empty or
     // "advisory" ecosystem, which would otherwise read as an OS package. A
     // vendor product a scanner reported for the advisory search (heretix-cli's
-    // Windows Server release) is updated as a product too.
-    if (pkg?.source === "manual" || alert.ecosystem === "advisory") {
+    // Windows Server release), or a runtime it found outside any package manager
+    // (ecosystem "product": Node.js or Python built from source), is updated as a
+    // product too.
+    if (pkg?.source === "manual" || alert.ecosystem === "advisory" || alert.ecosystem === "product") {
       group = action("product_update", alert.packageName)
     } else if (isOsEcosystem(alert.ecosystem)) {
       group = action("os_update", alert.sourcePackage ?? alert.packageName)

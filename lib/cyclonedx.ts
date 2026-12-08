@@ -94,16 +94,22 @@ function property(c: CycloneDXComponent, name: string): string | undefined {
 
 /**
  * The name and ecosystem a component is stored and searched under. Normally
- * both come from its purl. The exception is a vendor product heretix-cli
- * reports for the advisory search (heretix:ecosystem "advisory"; today the
- * Windows Server release, pkg:generic/microsoft/Windows%20Server%202022): its
- * purl type is "generic", which no advisory matches, and heretix-api matches
- * on the bare product name, which is the component name. Stored this way it is
- * the same row a manually added advisory product makes.
+ * both come from its purl. The exceptions are products heretix-cli reports by
+ * name, whose purl type is "generic", which nothing matches; heretix-api
+ * matches them on the bare product name, which is the component name:
+ *   - "advisory": a vendor product for the advisory search (today the Windows
+ *     Server release, pkg:generic/microsoft/Windows%20Server%202022). Stored this
+ *     way it is the same row a manually added advisory product makes.
+ *   - "product": a runtime found outside any package manager (Node.js or Python
+ *     built from source under /usr/local), named as its heretix-api catalog entry
+ *     and searched in NVD and the CVE records.
  */
+const NAMED_PRODUCT_ECOSYSTEMS = new Set(["advisory", "product"])
+
 function componentIdentity(c: CycloneDXComponent, parsed: ParsedPURL | null): { name: string; ecosystem: string } {
-  if (property(c, "heretix:ecosystem") === "advisory" && c.name) {
-    return { name: c.name, ecosystem: "advisory" }
+  const ecosystem = property(c, "heretix:ecosystem")
+  if (ecosystem && NAMED_PRODUCT_ECOSYSTEMS.has(ecosystem) && c.name) {
+    return { name: c.name, ecosystem }
   }
   return { name: parsed?.name ?? c.name ?? "", ecosystem: parsed?.ecosystem ?? "unknown" }
 }

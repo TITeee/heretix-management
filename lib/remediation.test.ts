@@ -171,6 +171,15 @@ describe("buildRemediationPlan", () => {
     })
   })
 
+  it("puts a runtime a scanner found outside any package manager (ecosystem product) under product_update", () => {
+    // Node.js built from source under /usr/local, as heretix-cli reports it.
+    const plan = buildRemediationPlan([
+      alert({ packageName: "Node.js", packageVersion: "20.11.1", ecosystem: "product", fixedVersion: "20.11.2" }),
+    ], [pkg("Node.js", "20.11.1", null, [], "product")])
+    expect(plan.actions).toHaveLength(1)
+    expect(plan.actions[0]).toMatchObject({ kind: "product_update", target: "Node.js" })
+  })
+
   it("bundles findings with no fixed version by fix status, counting the distro ratings, and never makes them an action", () => {
     const plan = buildRemediationPlan([
       alert({ ecosystem: "Debian:12", fixedVersion: null, fixStatus: null, distroPriority: "unimportant" }),

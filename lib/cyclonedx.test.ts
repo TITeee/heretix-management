@@ -359,6 +359,16 @@ describe("convertCycloneDXToInventory — heretix-cli Windows Server", () => {
     expect(inv.packages.some(p => p.name.startsWith("microsoft/"))).toBe(false)
   })
 
+  it("stores a runtime found outside any package manager under its catalog name and the product ecosystem", () => {
+    const inv = convertCycloneDXToInventory({
+      components: [{
+        type: "application", name: "Node.js", version: "20.11.1", purl: "pkg:generic/nodejs/node@20.11.1",
+        properties: [{ name: "heretix:ecosystem", value: "product" }, { name: "heretix:source", value: "source-install" }],
+      }],
+    })
+    expect(pkg(inv, "Node.js")).toMatchObject({ version: "20.11.1", ecosystem: "product" })
+  })
+
   it("keeps the server's installed optional features on its OS package, and none elsewhere", () => {
     const inv = convertCycloneDXToInventory(bom)
     expect(pkg(inv, "Windows Server 2022 (Server Core installation)").windowsFeatures).toEqual(["DHCPServer", "NetFx4"])
