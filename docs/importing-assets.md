@@ -75,7 +75,7 @@ What was checked: SBOMs of 14 container images (Debian 12 and 13, Ubuntu 24.04, 
 Limits to know:
 
 - **A runtime that is not installed by a package manager is not scanned.** Syft lists what it recognizes from a binary, such as the Node.js, Python or Java an official image runs on, and PHP with its extensions, with the type `generic`; PEAR packages come as `pear`, and a component without a readable package URL as `unknown`. heretix-api has nothing to look these up by, so the scan does not send them, and the asset page and the scan history say how many were not scanned. In the images checked, Trivy did not list them. Either way, a vulnerability in the interpreter itself is not found unless it was installed from an OS package, or reported by heretix-cli (Node.js and Python, above).
-- **Build tools and kernel headers are scanned.** heretix-cli marks them in its SBOM and heretix never scans them (see [how packages are classified](#reference-how-packages-are-classified)). Trivy and Syft carry no such mark, so a compiler or its libraries in an image raise alerts like any other package. On an image that ships a build toolchain, such as the PHP one, they were a large share of the alerts.
+- **Compilers in an image are scanned.** heretix-cli marks kernel packages and build tools in its SBOM, and heretix never scans them (see [how packages are classified](#reference-how-packages-are-classified)). Trivy and Syft carry no such mark, so heretix marks them itself on import, by the same rules, for a container image SBOM (`metadata.component.type` `container`): the kernel, kernel headers, binutils, make and the other build-only sources, and `-dev`, `-devel`, `-static` and `-headers` packages. A compiler such as `gcc-14` or `g++` is told apart only by dpkg's Section, which neither records, so it stays scanned: on `php:8.4-cli` heretix-cli sets 32 packages aside and a Trivy or Syft SBOM 23. A host or directory SBOM is not marked, since these packages may run there.
 - **The platform has to be the one you run.** A scanner reads the image of one platform, and versions, and some package names, differ between platforms. Trivy, run from its container image on an arm64 host, read the amd64 image of a registry image until it was given `--platform`. Say which platform you mean, for Trivy with `--platform linux/arm64` or `--platform linux/amd64`.
 
 ## Appliances and manual packages
@@ -161,7 +161,7 @@ Details of what the importer reads from an SBOM. You don't need them for everyda
 | Reason | Meaning |
 |---|---|
 | Dev-only | A development dependency that doesn't ship in a production build |
-| Kernel / Build | Kernel headers and build tools present in an image but never run there (marked by heretix-cli) |
+| Kernel / Build | Kernel headers and build tools present in an image but never run there (marked by heretix-cli, or on import for another scanner's image SBOM) |
 | OS-managed | A language library (PyPI, npm, RubyGems, Maven, Go binary) installed by an rpm, deb, or apk package. Matching it at its upstream version would ignore the fixes the distro backports, so its findings come from the OS package instead |
 
 How OS-managed is decided:

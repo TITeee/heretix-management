@@ -1,4 +1,5 @@
 import { buildPURL, OS_PURL_TYPES, parsePURL, type ParsedPURL } from "@/lib/purl"
+import { classifyNonRuntime } from "@/lib/non-runtime"
 
 export type CycloneDXComponent = {
   "bom-ref"?: string
@@ -329,6 +330,12 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
   // component still says which distro the whole SBOM describes.
   const fallbackDistro = osId && osVersionId ? `${osId}-${osVersionId}` : undefined
   const detectOsManaged = OS_MANAGED_PATH_DISTROS.has(osId.toLowerCase())
+  // A container image another scanner listed: its kernel and build-tooling OS
+  // packages are tagged here as heretix-cli tags them (lib/non-runtime.ts). Not
+  // for a host or a directory, where they may well run, nor for heretix-cli's
+  // own SBOM, which carries its tags already.
+  const classifyNonRuntimeHere =
+    bom.metadata?.component?.type === "container" && !(extractSbomTool(bom) ?? "").startsWith("heretix-cli")
 
   // Build a ref → deps map from the bom.dependencies section.
   // CycloneDX 1.6 uses "dependsOn"; older tooling may use "dependencies".
@@ -393,7 +400,9 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     // A language package the distro installed (see OS_MANAGED_LANGUAGE_PATHS)
     // is excluded the same way: kept in the inventory, never sent to heretix-api.
     const osManaged = detectOsManaged && !isOsPackage && isOsManagedLanguagePackage(c, ecosystem)
-    const category = property(c, "heretix:category") ?? (osManaged ? "os-managed" : null)
+    const sourcePackage = sourcePackageOf(c, name, isOsPackage)
+    const nonRuntime = classifyNonRuntimeHere && isOsPackage ? classifyNonRuntime(name, sourcePackage) : null
+    const category = property(c, "heretix:category") ?? (osManaged ? "os-managed" : nonRuntime)
     return {
       name,
       version: c.version ?? "",
@@ -403,9 +412,9 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
       location: null,
       direct,
       deps,
-      scope: c.scope === "excluded" || osManaged ? "excluded" : null,
+      scope: c.scope === "excluded" || osManaged || nonRuntime ? "excluded" : null,
       category,
-      sourcePackage: sourcePackageOf(c, name, isOsPackage),
+      sourcePackage,
       sourceVersion: sourceVersionOf(c, isOsPackage),
       licenses: licensesOf(c),
       // heretix-cli's list of the optional features installed on a Windows

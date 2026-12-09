@@ -301,6 +301,54 @@ describe("convertCycloneDXToInventory — language packages the OS installed", (
   })
 })
 
+describe("convertCycloneDXToInventory — kernel and build packages of another scanner's image", () => {
+  // Trimmed from `trivy image php:8.4-cli` (CycloneDX): Debian packages with Trivy's SrcName.
+  const deb = (name: string, version: string, src: string) => ({
+    "bom-ref": `pkg:deb/debian/${name}@${version}?distro=debian-13`, type: "library" as const, name, version,
+    purl: `pkg:deb/debian/${name}@${version}?distro=debian-13`,
+    properties: [{ name: "aquasecurity:trivy:SrcName", value: src }],
+  })
+  const bom = (type: "container" | "operating-system" | "file", tool: string): CycloneDXBom => ({
+    metadata: { component: { "bom-ref": "root", type, name: "php:8.4-cli" }, tools: { components: [{ name: tool, version: "0.76.2" }] } },
+    components: [
+      { "bom-ref": "os", type: "operating-system", name: "debian", version: "13" },
+      deb("linux-libc-dev", "6.12.57-1", "linux"),
+      deb("libbinutils", "2.44-3", "binutils"),
+      deb("libc6-dev", "2.41-12", "glibc"),
+      deb("libc6", "2.41-12", "glibc"),
+      deb("libstdc++6", "14.2.0-19", "gcc-14"),
+      deb("gcc-14", "14.2.0-19", "gcc-14"),
+      { "bom-ref": "pkg:npm/lodash@4.17.21", type: "library", name: "lodash-dev", version: "4.17.21", purl: "pkg:npm/lodash-dev@4.17.21" },
+    ],
+  })
+
+  it("tags them as heretix-cli does and leaves them out of the scan", () => {
+    const inv = convertCycloneDXToInventory(bom("container", "trivy"))
+    expect(pkg(inv, "linux-libc-dev")).toMatchObject({ category: "kernel", scope: "excluded" })
+    expect(pkg(inv, "libbinutils")).toMatchObject({ category: "build", scope: "excluded" })
+    expect(pkg(inv, "libc6-dev")).toMatchObject({ category: "build", scope: "excluded" })
+    // A runtime library is kept, though its source also builds a -dev package.
+    expect(pkg(inv, "libc6")).toMatchObject({ category: null, scope: null })
+    expect(pkg(inv, "libstdc++6")).toMatchObject({ category: null, scope: null })
+    // A compiler is told apart only by dpkg's Section, which other scanners do not record: kept.
+    expect(pkg(inv, "gcc-14")).toMatchObject({ category: null, scope: null })
+    // Only OS packages.
+    expect(pkg(inv, "lodash-dev")).toMatchObject({ category: null, scope: null })
+  })
+
+  it("leaves a host or directory SBOM alone, where such packages may run", () => {
+    for (const type of ["operating-system", "file"] as const) {
+      const inv = convertCycloneDXToInventory(bom(type, "trivy"))
+      expect(pkg(inv, "linux-libc-dev"), type).toMatchObject({ category: null, scope: null })
+    }
+  })
+
+  it("leaves heretix-cli's own SBOM to its own tags", () => {
+    const inv = convertCycloneDXToInventory(bom("container", "heretix-cli"))
+    expect(pkg(inv, "libc6-dev")).toMatchObject({ category: null, scope: null })
+  })
+})
+
 describe("convertCycloneDXToInventory — licenses", () => {
   it("keeps each licenses[] entry as written, whichever field it is in", () => {
     const inv = convertCycloneDXToInventory({
