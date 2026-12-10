@@ -54,12 +54,19 @@ const COLUMNS: [string, (s: ScopeNumbers) => string | number | null][] = [
   ["Status", (s) => STATUS_LABELS[s.status.level]],
 ]
 
+// Last, so the earlier columns keep their places: what a finding is in every row
+// (lib/count-unit.ts), "binary" (every alert) or "source" (per source package).
+const UNIT_COLUMN = "Counted By"
+
 export function executiveCsv(report: ExecutiveReport): string {
-  const lines = [COLUMNS.map(([name]) => escapeCSV(name)).join(",")]
-  for (const scope of report.scopes) lines.push(COLUMNS.map(([, pick]) => escapeCSV(pick(scope))).join(","))
+  const lines = [[...COLUMNS.map(([name]) => name), UNIT_COLUMN].map((name) => escapeCSV(name)).join(",")]
+  for (const scope of report.scopes) {
+    lines.push([...COLUMNS.map(([, pick]) => escapeCSV(pick(scope))), escapeCSV(report.unit)].join(","))
+  }
   return lines.join("\r\n")
 }
 
 export function executiveCsvFilename(report: ExecutiveReport): string {
-  return `executive-summary-${formatDay(report.period.from)}-to-${formatDay(report.period.to)}.csv`
+  const unit = report.unit === "source" ? "-by-source" : ""
+  return `executive-summary-${formatDay(report.period.from)}-to-${formatDay(report.period.to)}${unit}.csv`
 }

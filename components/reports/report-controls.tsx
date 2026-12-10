@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DataTableFacetedFilter } from "@/components/data-table/data-table-faceted-filter"
 import type { PeriodChoice } from "@/lib/reports/request"
+import type { CountUnit } from "@/lib/count-unit"
 
 const CHOICES: { value: PeriodChoice; label: string }[] = [
   { value: "last_30_days", label: "Last 30 days" },
@@ -55,7 +56,7 @@ function DayPicker({ day, onChange }: { day: string; onChange: (day: string) => 
 type Props = {
   tags: { id: string; name: string }[]
   /** The conditions shown at first: the report's own, or the defaults. The day is YYYY-MM-DD. */
-  initial: { choice: PeriodChoice; since: string; tagIds: string[] }
+  initial: { choice: PeriodChoice; since: string; tagIds: string[]; unit: CountUnit }
 }
 
 /** The executive report's conditions; Generate puts them in the URL, which makes the report. */
@@ -65,12 +66,14 @@ export function ReportControls({ tags, initial }: Props) {
   const [choice, setChoice] = useState(initial.choice)
   const [since, setSince] = useState(initial.since)
   const [tagIds, setTagIds] = useState(initial.tagIds)
+  const [unit, setUnit] = useState<CountUnit>(initial.unit)
 
   const generate = () => {
     const params = new URLSearchParams({ period: choice })
     if (choice === "since") params.set("since", since)
     // No tag chosen: the report covers every asset, as on the Alerts list.
     if (tagIds.length > 0) params.set("tags", tagIds.join(","))
+    if (unit === "source") params.set("unit", "source")
     startTransition(() => router.push(`/reports/executive?${params}`))
   }
 
@@ -104,6 +107,18 @@ export function ReportControls({ tags, initial }: Props) {
           searchable
         />
       </div>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">Count alerts by</span>
+        <Select value={unit} onValueChange={(v) => { if (v) setUnit(v === "source" ? "source" : "binary") }}>
+          <SelectTrigger className="w-40" title="Binary counts every alert. Source counts one per source package, version and vulnerability.">
+            <SelectValue>{unit === "source" ? "Source package" : "Binary package"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="binary">Binary package</SelectItem>
+            <SelectItem value="source">Source package</SelectItem>
+          </SelectContent>
+        </Select>
+      </label>
       <Button onClick={generate} disabled={pending}>
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "Generating…" : "Generate"}

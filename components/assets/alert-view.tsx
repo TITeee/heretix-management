@@ -1,34 +1,25 @@
 "use client"
 
 import * as React from "react"
-import { useSearchParams } from "next/navigation"
+import Link from "next/link"
+import { Bell } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { AlertSummaryBadges, type AlertSummary } from "@/components/alerts/alert-summary-badges"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
+import { countUnitNote, type CountUnit } from "@/lib/count-unit"
 
 /**
- * How the asset page counts its alerts: by binary package (every alert), or by source package
- * (every finding, the unit the Alerts list shows a row for). Kept in the address (`?view=source`)
- * like the selected tab, so Back from an alert returns to the same view; the default, binary, is
- * left out of it.
+ * How the asset page counts its alerts: by source package (every finding, the unit the Alerts
+ * list shows a row for) or by binary package (every alert). The page holds both counts, so the
+ * switch changes them at once; the choice is the user's standing one (lib/count-unit.ts), which
+ * every summary screen reads, and starts from what the server read.
  */
-export type AlertView = "binary" | "source"
+export type AlertView = CountUnit
 
 const AlertViewContext = React.createContext<{ view: AlertView; setView: (v: AlertView) => void }>({ view: "binary", setView: () => {} })
 
-export function AlertViewProvider({ children }: { children: React.ReactNode }) {
-  // Read from the address in the browser, not from what the server rendered: Back restores
-  // an earlier render that knows nothing of the `?view=` written since (see UrlTabs).
-  const fromAddress = useSearchParams().get("view")
-  const [view, setViewState] = React.useState<AlertView>(fromAddress === "source" ? "source" : "binary")
-
-  function setView(next: AlertView) {
-    setViewState(next)
-    const url = new URL(window.location.href)
-    if (next === "binary") url.searchParams.delete("view")
-    else url.searchParams.set("view", next)
-    window.history.replaceState(window.history.state, "", url)
-  }
-
+export function AlertViewProvider({ initial, children }: { initial: CountUnit; children: React.ReactNode }) {
+  const [view, setView] = React.useState<AlertView>(initial)
   return <AlertViewContext.Provider value={{ view, setView }}>{children}</AlertViewContext.Provider>
 }
 
@@ -36,24 +27,18 @@ export function useAlertView() {
   return React.useContext(AlertViewContext)
 }
 
-const OPTIONS: { value: AlertView; label: string; title: string }[] = [
-  { value: "binary", label: "Binary", title: "Count every alert, per binary package" },
-  { value: "source", label: "Source", title: "Count findings: one per source package, version and vulnerability, as the Alerts list shows them" },
-]
-
-/** The same tabs as the page's, in a small size: only the choice, no panels. */
+/**
+ * The shared Source / Binary switch with its label, for the page's breadcrumb row: it governs the
+ * whole page (the summary and the Packages tab), so it sits above both. It changes this page's
+ * counts without asking the server again.
+ */
 export function AlertViewToggle() {
   const { view, setView } = useAlertView()
   return (
-    <Tabs value={view} onValueChange={(v) => setView(v === "source" ? "source" : "binary")}>
-      <TabsList aria-label="Count alerts by" className="h-7 p-0.5">
-        {OPTIONS.map((o) => (
-          <TabsTrigger key={o.value} value={o.value} title={o.title} className="px-2 py-0.5 text-xs">
-            {o.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted-foreground" title={countUnitNote(view)}>Count alerts by</span>
+      <CountUnitToggle unit={view} onChange={setView} />
+    </div>
   )
 }
 
@@ -65,16 +50,27 @@ export function AlertSummaryBlock({ binary, source, assetId }: { binary: Counts;
   const counts = view === "source" ? source : binary
   return (
     <div className="rounded-lg border p-4 space-y-2 w-fit min-w-64">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-sm font-semibold">Open Alert Summary</h2>
-        <AlertViewToggle />
-      </div>
+      <h2 className="text-sm font-semibold">Open Alert Summary</h2>
       <AlertSummaryBadges summary={counts.summary} kevCount={counts.kevCount} assetId={assetId} />
-      {view === "source" && (
-        <p className="text-xs text-muted-foreground">
-          Counted per source package, version and vulnerability, as the Alerts list shows them.
-        </p>
-      )}
+      <p className="text-xs text-muted-foreground">{countUnitNote(view)}</p>
     </div>
+  )
+}
+
+/**
+ * The page's Open Alerts button, counting as the switch says: findings by source (the rows the
+ * Alerts list it opens shows), or every alert by binary package. "+" when the count is a floor
+ * (heretix-api cut some packages' findings short).
+ */
+export function OpenAlertsButton({ assetId, binary, source, more }: { assetId: string; binary: number; source: number; more: boolean }) {
+  const { view } = useAlertView()
+  const count = view === "source" ? source : binary
+  return (
+    <Link href={`/alerts?assetId=${assetId}`}>
+      <Button variant="destructive" size="sm">
+        <Bell className="h-4 w-4" />
+        {count.toLocaleString()}{more ? "+" : ""} Open Alerts
+      </Button>
+    </Link>
   )
 }

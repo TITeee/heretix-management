@@ -445,6 +445,9 @@ export function ExecutiveReportView({ report }: { report: ExecutiveReport }) {
         <p className="text-sm text-muted-foreground">
           {report.tags.length === 0 ? "All assets" : `Assets tagged ${report.tags.map((t) => t.name).join(", ")}`}.
           {" "}The {periodDays(report.period)} days up to {moment(report.generatedAt)} ({span(report.period)}), compared with the {periodDays(report.previousPeriod)} days before ({span(report.previousPeriod)}).
+          {" "}{report.unit === "source"
+            ? "Findings are counted per source package, version and vulnerability: a vulnerability in a package split into several binary packages counts once."
+            : "Findings are counted per binary package: every alert counts."}
         </p>
       </header>
 

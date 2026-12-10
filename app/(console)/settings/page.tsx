@@ -48,6 +48,7 @@ export default function SettingsPage() {
   const [slackEnabled, setSlackEnabled] = useState(false)
   const [slackWebhookUrl, setSlackWebhookUrl] = useState("")
   const [slackMinSeverity, setSlackMinSeverity] = useState("ALL")
+  const [slackCountUnit, setSlackCountUnit] = useState("binary")
   const [slackFilterType, setSlackFilterType] = useState("all")
   const [slackTagIds, setSlackTagIds] = useState<string[]>([])
   const [slackSaving, setSlackSaving] = useState(false)
@@ -100,6 +101,7 @@ export default function SettingsPage() {
         setSlackEnabled(data.SLACK_ENABLED === "true")
         setSlackWebhookUrl(data.SLACK_WEBHOOK_URL ?? "")
         setSlackMinSeverity(data.SLACK_MIN_SEVERITY ?? "ALL")
+        setSlackCountUnit(data.SLACK_COUNT_UNIT === "source" ? "source" : "binary")
         setSlackFilterType(data.SLACK_FILTER_TYPE ?? "all")
         try { setSlackTagIds(JSON.parse(data.SLACK_TAG_IDS ?? "[]")) } catch { setSlackTagIds([]) }
         setAiEnabled(data.AI_ENABLED === "true")
@@ -182,6 +184,7 @@ export default function SettingsPage() {
       SLACK_ENABLED: slackEnabled ? "true" : "false",
       SLACK_WEBHOOK_URL: slackWebhookUrl,
       SLACK_MIN_SEVERITY: slackMinSeverity,
+      SLACK_COUNT_UNIT: slackCountUnit,
       SLACK_FILTER_TYPE: slackFilterType,
       SLACK_TAG_IDS: JSON.stringify(slackTagIds),
     })
@@ -481,6 +484,22 @@ export default function SettingsPage() {
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">Only notify for alerts at or above this severity. KEV alerts always notify.</p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Count Alerts By</label>
+                  <Select value={slackCountUnit} onValueChange={(v) => { if (v) setSlackCountUnit(v) }}>
+                    <SelectTrigger className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="binary">Binary package</SelectItem>
+                      <SelectItem value="source">Source package</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Binary counts and lists every alert. Source counts one per source package, version and vulnerability, and lists it once with the number of its binary packages, so a kernel CVE is one line instead of seven. Applies to every Slack notification; the Source / Binary switch on the console&apos;s screens is a separate choice, kept per browser.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

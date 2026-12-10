@@ -10,6 +10,7 @@ import { ReportActions } from "@/components/reports/report-client"
 import { buildExecutiveReport } from "@/lib/reports/executive"
 import { formatDay, presetPeriod } from "@/lib/reports/period"
 import { parseReportRequest, reportSearchParams, type ReportRequest } from "@/lib/reports/request"
+import { readCountUnit } from "@/lib/count-unit-server"
 
 type SearchParams = Record<string, string | string[] | undefined>
 
@@ -32,6 +33,8 @@ export default async function ExecutiveReportPage({ searchParams }: { searchPara
     choice: valid?.choice ?? "last_30_days" as const,
     since: formatDay(shown.from),
     tagIds: valid?.tagIds ?? [],
+    // A report not made yet starts from the unit the screens count in.
+    unit: valid?.unit ?? await readCountUnit(),
   }
   const query = valid ? reportSearchParams(valid).toString() : ""
 
@@ -64,7 +67,7 @@ export default async function ExecutiveReportPage({ searchParams }: { searchPara
 }
 
 async function Report({ request }: { request: ReportRequest }) {
-  const report = await buildExecutiveReport({ period: request.period, tagIds: request.tagIds })
+  const report = await buildExecutiveReport({ period: request.period, tagIds: request.tagIds, unit: request.unit })
   return <ExecutiveReportView report={report} />
 }
 

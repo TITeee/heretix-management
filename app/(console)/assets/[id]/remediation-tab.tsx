@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { SeverityBadge, StatusBadge } from "@/components/ui/severity-badge"
+import { useAlertView, type AlertView } from "@/components/assets/alert-view"
 import { AlertDetailSheet, type SheetAlert } from "@/components/alerts/alert-detail-sheet"
 import { SEVERITY_COLORS, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 import { fixStatusLabel } from "@/lib/fix-status"
@@ -237,6 +238,29 @@ function UpgradeTo({ targets }: { targets: RemediationActionSummary["upgradeTo"]
   )
 }
 
+type GroupCounts = { count: number; findings: number; kev: number; kevFindings: number; severities: SeverityCounts; findingSeverities: SeverityCounts }
+
+/** A group's numbers in the page's unit (the Source / Binary switch): its alerts, or its findings. */
+function countsIn(view: AlertView, g: GroupCounts): { count: number; kev: number; severities: SeverityCounts } {
+  return view === "source"
+    ? { count: g.findings, kev: g.kevFindings, severities: g.findingSeverities }
+    : { count: g.count, kev: g.kev, severities: g.severities }
+}
+
+/**
+ * Counted by source, a group's list (one row per alert, per binary package) can hold more rows than
+ * its count: say both, so the difference reads as intended.
+ */
+function FindingsNote({ g }: { g: GroupCounts }) {
+  const { view } = useAlertView()
+  if (view !== "source" || g.findings === g.count) return null
+  return (
+    <p className="mt-2 text-xs text-muted-foreground">
+      {g.findings} {g.findings === 1 ? "finding" : "findings"} counted by source package, listed below as their {g.count} alerts, one per binary package.
+    </p>
+  )
+}
+
 function ActionRow({ assetId, section, action, version, onSelect }: {
   assetId: string
   section: RemediationSection
@@ -245,6 +269,7 @@ function ActionRow({ assetId, section, action, version, onSelect }: {
   onSelect: (a: ApiAlert) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const shown = countsIn(useAlertView().view, action)
   return (
     <div className="rounded-md border px-4 py-3">
       <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => setExpanded((v) => !v)}>
@@ -262,11 +287,12 @@ function ActionRow({ assetId, section, action, version, onSelect }: {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          <KevBadge count={action.kev} />
-          <SeverityCountBadges counts={action.severities} />
-          <span className="w-16 text-right text-sm tabular-nums">{action.count} {action.count === 1 ? "alert" : "alerts"}</span>
+          <KevBadge count={shown.kev} />
+          <SeverityCountBadges counts={shown.severities} />
+          <span className="w-16 text-right text-sm tabular-nums">{shown.count} {shown.count === 1 ? "alert" : "alerts"}</span>
         </div>
       </button>
+      {expanded && <FindingsNote g={action} />}
       {expanded && <AlertList assetId={assetId} section={section} groupKey={action.key} total={action.count} version={version} onSelect={onSelect} />}
     </div>
   )
@@ -364,6 +390,7 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const [accepting, setAccepting] = useState(false)
+  const shown = countsIn(useAlertView().view, group)
   return (
     <div className="rounded-md border px-4 py-3">
       <div className="flex items-start gap-3">
@@ -375,13 +402,14 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
             <RuntimeFactsSummary group={group} />
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <KevBadge count={group.kev} />
-            <SeverityCountBadges counts={group.severities} />
-            <span className="w-16 text-right text-sm tabular-nums">{group.count} {group.count === 1 ? "alert" : "alerts"}</span>
+            <KevBadge count={shown.kev} />
+            <SeverityCountBadges counts={shown.severities} />
+            <span className="w-16 text-right text-sm tabular-nums">{shown.count} {shown.count === 1 ? "alert" : "alerts"}</span>
           </div>
         </button>
         <Button size="sm" onClick={() => setAccepting(true)}>Accept</Button>
       </div>
+      {expanded && <FindingsNote g={group} />}
       {expanded && <AlertList assetId={assetId} section="noFix" groupKey={group.key} total={group.count} version={version} onSelect={onSelect} />}
       <AcceptDialog assetId={assetId} group={group} open={accepting} onOpenChange={setAccepting} onAccepted={onAccepted} />
     </div>
@@ -390,6 +418,7 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
 
 export function RemediationTab({ assetId, isImage = false }: { assetId: string; isImage?: boolean }) {
   const router = useRouter()
+  const { view } = useAlertView()
   const [data, setData] = useState<{ plan: RemediationPlanSummary; acceptedWithFix: RemediationActionSummary[] } | null>(null)
   const [error, setError] = useState(false)
   const [selected, setSelected] = useState<SheetAlert | null>(null)
@@ -423,11 +452,14 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
   if (!data) return <p className="text-sm text-muted-foreground">Loading...</p>
 
   const { plan, acceptedWithFix } = data
-  const actionCount = plan.actions.reduce((n, a) => n + a.count, 0)
-  const noFixCount = plan.noFix.reduce((n, g) => n + g.count, 0)
+  // In the page's unit: findings by source, alerts by binary package. A finding belongs to one
+  // group, as its alerts all do, so the sums do not count one twice.
+  const unitCount = (g: GroupCounts) => countsIn(view, g).count
+  const actionCount = plan.actions.reduce((n, a) => n + unitCount(a), 0)
+  const noFixCount = plan.noFix.reduce((n, g) => n + unitCount(g), 0)
 
   const openCount = actionCount + noFixCount
-  const acceptedCount = acceptedWithFix.reduce((n, a) => n + a.count, 0)
+  const acceptedCount = acceptedWithFix.reduce((n, a) => n + unitCount(a), 0)
 
   if (openCount === 0 && acceptedCount === 0) {
     return <p className="text-sm text-muted-foreground">No open alerts.</p>

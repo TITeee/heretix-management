@@ -200,4 +200,37 @@ describe("executive report", () => {
     expect(report.onTimeTarget).toBe(0.9)
     expect(report.scopes[0].status.level).toBe("action")
   })
+
+  it("counts the binary packages of one source and vulnerability once by source package, and each by binary package", async () => {
+    const a = await asset("rhel1")
+    const kernel = async (packageName: string, data: Partial<Parameters<typeof alert>[1]> = {}) => {
+      const row = await alert(a.id, { detectedAt: "2026-10-05", externalId: "CVE-2026-9000", packageName, fixedVersion: null, isKev: true, ...data })
+      await prisma.alert.update({ where: { id: row.id }, data: { sourcePackage: "kernel" } })
+      return row
+    }
+    await kernel("kernel")
+    await kernel("kernel-core", { severity: "CRITICAL" })
+    await kernel("kernel-modules")
+    // Resolved in the period, on both binary packages.
+    for (const name of ["openssl", "openssl-libs"]) {
+      const r = await alert(a.id, { detectedAt: "2026-10-02", externalId: "CVE-2026-9001", packageName: name, status: "resolved" })
+      await prisma.alert.update({ where: { id: r.id }, data: { sourcePackage: "openssl" } })
+      await event(r.id, "2026-10-12", "status_changed", { from: "open", to: "resolved" })
+    }
+
+    const binary = (await buildExecutiveReport({ period, tagIds: [], now })).scopes[0]
+    expect(binary.open).toMatchObject({ alerts: 3, kev: 3, critical: 1 })
+    expect(binary.noFix).toMatchObject({ alerts: 3, kev: 3 })
+    expect(binary.period).toMatchObject({ detected: 5, resolved: 2 })
+
+    const source = await buildExecutiveReport({ period, tagIds: [], now, unit: "source" })
+    expect(source.unit).toBe("source")
+    // One finding, KEV and Critical because some of its alerts are.
+    expect(source.scopes[0].open).toMatchObject({ alerts: 1, kev: 1, critical: 1 })
+    expect(source.scopes[0].noFix).toMatchObject({ alerts: 1, kev: 1 })
+    expect(source.scopes[0].period).toMatchObject({ detected: 2, resolved: 1 })
+    const trend = await openAt([at("2026-10-20")], 90, "source")
+    expect(trend[0].open).toBe(1)
+  })
 })
+

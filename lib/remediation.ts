@@ -33,6 +33,8 @@ export type RemediationAlertInput = {
   severity: string | null
   cvssScore: number | null
   isKev: boolean
+  /** The vulnerability, when known: with the source package and version it names the finding (Alert.findingKey). */
+  externalId?: string
 }
 
 export type RemediationPackageInput = {
@@ -51,6 +53,11 @@ type GroupStats = {
   alertIds: string[]
   severities: SeverityCounts
   kev: number
+  /** The alerts counted as findings (lib/count-unit.ts), and the known exploited ones among them. */
+  findings: number
+  kevFindings: number
+  /** The findings per severity tier, each at its most severe alert's tier. */
+  findingSeverities: SeverityCounts
   /** The worst severity tier inside, for ordering. */
   worst: SeverityTier
 }
@@ -145,14 +152,35 @@ export function sourcePackageToShow(p: { name: string; ecosystem: string; source
 const TIER_RANK: Record<SeverityTier, number> = { critical: 0, high: 1, medium: 2, low: 3, na: 4 }
 
 function newStats(): GroupStats {
-  return { alertIds: [], severities: emptySeverityCounts(), kev: 0, worst: "na" }
+  return { alertIds: [], severities: emptySeverityCounts(), kev: 0, findings: 0, kevFindings: 0, findingSeverities: emptySeverityCounts(), worst: "na" }
 }
+
+// The findings seen in each group so far (with the tier each is counted at), kept beside it
+// so a plan stays plain data.
+const seenFindings = new WeakMap<GroupStats, { all: Map<string, SeverityTier>; kev: Set<string> }>()
 
 function addToStats(stats: GroupStats, alert: RemediationAlertInput) {
   const tier = getAlertSeverityTier(alert.severity, alert.cvssScore)
   stats.alertIds.push(alert.id)
   stats.severities[tier]++
   if (alert.isKev) stats.kev++
+  let seen = seenFindings.get(stats)
+  if (!seen) seenFindings.set(stats, (seen = { all: new Map(), kev: new Set() }))
+  const finding = alert.externalId === undefined
+    ? alert.id
+    : [alert.sourcePackage ?? alert.packageName, alert.packageVersion, alert.externalId].join("\u001f")
+  const counted = seen.all.get(finding)
+  if (counted === undefined) {
+    seen.all.set(finding, tier)
+    stats.findings++
+    stats.findingSeverities[tier]++
+  } else if (TIER_RANK[tier] < TIER_RANK[counted]) {
+    // A more severe alert of the same finding: the finding moves up a tier.
+    seen.all.set(finding, tier)
+    stats.findingSeverities[counted]--
+    stats.findingSeverities[tier]++
+  }
+  if (alert.isKev && !seen.kev.has(finding)) { seen.kev.add(finding); stats.kevFindings++ }
   if (TIER_RANK[tier] < TIER_RANK[stats.worst]) stats.worst = tier
 }
 

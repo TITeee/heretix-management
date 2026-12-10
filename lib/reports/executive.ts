@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import type { CountUnit } from "@/lib/count-unit"
 import { loadOpenPlan } from "@/lib/remediation-data"
 import type { RemediationAction, RemediationKind, RemediationPlan } from "@/lib/remediation"
 import { getScanStatuses } from "@/lib/scan-status"
@@ -94,6 +95,8 @@ export type TaggedAssets = {
 
 export type ExecutiveReport = {
   generatedAt: Date
+  /** What a finding is here: an alert per binary package, or one per source package (lib/count-unit.ts). */
+  unit: CountUnit
   period: ReportPeriod
   previousPeriod: ReportPeriod
   trendPoints: Date[]
@@ -200,8 +203,11 @@ async function loadPlans(assetIds: string[]): Promise<Map<string, RemediationPla
  * tagIds: the asset tags whose assets the report covers, an asset carrying any of them; every
  * asset when empty.
  */
-export async function buildExecutiveReport(options: { period: ReportPeriod; tagIds: string[]; now?: Date }): Promise<ExecutiveReport> {
+export async function buildExecutiveReport(options: { period: ReportPeriod; tagIds: string[]; unit?: CountUnit; now?: Date }): Promise<ExecutiveReport> {
   const now = options.now ?? new Date()
+  // What a finding is in this report (lib/count-unit.ts): an alert per binary package, the
+  // default, or one per source package, version and vulnerability.
+  const unit = options.unit ?? "binary"
   const period = options.period
   const previous = previousPeriod(period)
   const points = trendPoints(period, now)
@@ -212,13 +218,13 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
       orderBy: { name: "asc" },
     }),
     prisma.tag.findMany({ where: { type: "asset" }, select: { id: true, name: true, isDefault: true }, orderBy: { name: "asc" } }),
-    openNow(now, OVERDUE_LONG_DAYS),
-    flows(period),
-    flows(previous),
-    openAt(points, AGED_DAYS),
+    openNow(now, OVERDUE_LONG_DAYS, unit),
+    flows(period, unit),
+    flows(previous, unit),
+    openAt(points, AGED_DAYS, unit),
     getScanStatuses(),
     prisma.metadataRefreshRun.findFirst({ orderBy: { executedAt: "desc" }, select: { executedAt: true } }),
-    noFixRisks(),
+    noFixRisks(unit),
     maliciousOpen(),
     acceptedRisks(),
     prisma.setting.findUnique({ where: { key: "sla_config" } }),
@@ -284,9 +290,9 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
     for (const id of assetIds) {
       for (const a of plans.get(id)?.actions ?? []) {
         fixes.changes++
-        fixes.alerts += a.alertIds.length
+        fixes.alerts += unit === "source" ? a.findings : a.alertIds.length
         if (a.kev > 0) fixes.kevChanges++
-        fixes.kevAlerts += a.kev
+        fixes.kevAlerts += unit === "source" ? a.kevFindings : a.kev
       }
     }
     const trend = points.map(() => 0)
@@ -378,6 +384,9 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
 
   // Accepted risks, one row per asset and package.
   const acceptedGroups = new Map<string, ExecutiveReport["acceptedRisks"]["rows"][number]>()
+  // By source package, the findings already counted in each group, overall and as KEV or Critical
+  // (a finding is either when any of its alerts is).
+  const acceptedSeen = new Map<string, { all: Set<string>; kev: Set<string>; critical: Set<string> }>()
   for (const r of accepted) {
     const target = r.sourcePackage ?? r.packageName
     const key = `${r.assetId}\u0000${target}`
@@ -386,9 +395,14 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
       g = { ...ref(r.assetId), target, alerts: 0, kev: 0, critical: 0, acceptedAt: null, acceptedBy: null, reason: null }
       acceptedGroups.set(key, g)
     }
-    g.alerts++
-    if (r.isKev) g.kev++
-    if (r.critical) g.critical++
+    const seen = acceptedSeen.get(key) ?? { all: new Set<string>(), kev: new Set<string>(), critical: new Set<string>() }
+    acceptedSeen.set(key, seen)
+    // By binary package every alert is its own.
+    const finding = unit === "source" && r.findingKey ? r.findingKey : `alert:${seen.all.size}`
+    const once = (set: Set<string>) => (set.has(finding) ? 0 : (set.add(finding), 1))
+    g.alerts += once(seen.all)
+    if (r.isKev) g.kev += once(seen.kev)
+    if (r.critical) g.critical += once(seen.critical)
     if (r.acceptedAt && (!g.acceptedAt || r.acceptedAt > g.acceptedAt)) {
       g.acceptedAt = r.acceptedAt
       g.acceptedBy = r.acceptedBy
@@ -404,6 +418,7 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
 
   return {
     generatedAt: now,
+    unit,
     period,
     previousPeriod: previous,
     trendPoints: points,

@@ -1,4 +1,5 @@
 import { formatDay, parseSince, presetPeriod, type PeriodPreset, type ReportPeriod } from "./period"
+import type { CountUnit } from "@/lib/count-unit"
 
 /**
  * The executive report's conditions as URL parameters, read the same way by the page and the
@@ -8,6 +9,8 @@ import { formatDay, parseSince, presetPeriod, type PeriodPreset, type ReportPeri
  *   since   since only: the first day, YYYY-MM-DD
  *   tags    asset tag IDs, comma-separated: the report covers the assets carrying any of them;
  *           left out or empty, every asset
+ *   unit    binary (the default) or source: count every alert, or one finding per source
+ *           package, version and vulnerability (lib/count-unit.ts)
  */
 
 export type PeriodChoice = PeriodPreset | "since"
@@ -17,6 +20,7 @@ export type ReportRequest = {
   period: ReportPeriod
   /** Empty: every asset. */
   tagIds: string[]
+  unit: CountUnit
 }
 
 const PRESETS: PeriodPreset[] = ["last_30_days", "last_90_days"]
@@ -36,7 +40,9 @@ export function parseReportRequest(params: Params, now: Date = new Date()): Repo
     return { error: `Unknown period: ${choice}` }
   }
   const tagIds = (params.get("tags") ?? "").split(",").filter((id) => id !== "")
-  return { choice: choice as PeriodChoice, period, tagIds }
+  const unitParam = params.get("unit") ?? "binary"
+  if (unitParam !== "binary" && unitParam !== "source") return { error: `Unknown unit: ${unitParam}` }
+  return { choice: choice as PeriodChoice, period, tagIds, unit: unitParam }
 }
 
 /** The URL parameters of a request, as parseReportRequest reads them back. */
@@ -44,5 +50,6 @@ export function reportSearchParams(request: ReportRequest): URLSearchParams {
   const params = new URLSearchParams({ period: request.choice })
   if (request.choice === "since") params.set("since", formatDay(request.period.from))
   if (request.tagIds.length > 0) params.set("tags", request.tagIds.join(","))
+  if (request.unit === "source") params.set("unit", "source")
   return params
 }

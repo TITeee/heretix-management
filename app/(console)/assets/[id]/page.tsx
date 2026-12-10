@@ -19,7 +19,8 @@ import { EditAssetDialog } from "./edit-asset-dialog"
 import { DeleteAssetButton } from "./delete-asset-button"
 import { AddPackageDialog } from "./add-package-dialog"
 import { PackagesView } from "./source-packages-table"
-import { AlertSummaryBlock, AlertViewProvider } from "@/components/assets/alert-view"
+import { AlertSummaryBlock, AlertViewProvider, AlertViewToggle, OpenAlertsButton } from "@/components/assets/alert-view"
+import { readCountUnit } from "@/lib/count-unit-server"
 import { findingSummary, findingsBySource, sourceOfAlert } from "@/lib/source-view"
 import { countFixSources, countFixSourcesByFinding, distroName } from "@/lib/fix-source"
 import { ScanHistoryModal } from "./scan-history-modal"
@@ -188,8 +189,9 @@ export default async function AssetDetailPage({
   const ecosystemBreakdown = [...ecosystemCounts.entries()].sort((a, b) => b[1] - a[1])
 
   return (
-    <AlertViewProvider>
+    <AlertViewProvider initial={await readCountUnit()}>
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <Breadcrumb>
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -201,6 +203,8 @@ export default async function AssetDetailPage({
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
+      <AlertViewToggle />
+      </div>
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
@@ -242,12 +246,7 @@ export default async function AssetDetailPage({
             Export VEX
           </a>
           <ImportVexButton assetId={id} />
-          <Link href={`/alerts?assetId=${id}`}>
-            <Button variant="destructive" size="sm">
-              <Bell className="h-4 w-4" />
-              {openAlerts.toLocaleString()}{cutPackages.length > 0 ? "+" : ""} Open Alerts
-            </Button>
-          </Link>
+          <OpenAlertsButton assetId={id} binary={openAlerts} source={sourceSummary.total} more={cutPackages.length > 0} />
           <ScanButton assetId={id} />
         </div>
       </div>

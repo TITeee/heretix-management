@@ -17,6 +17,7 @@ const scope = (label: string, previous: PeriodNumbers, trendOverdue: number[] = 
 })
 
 const report = {
+  unit: "binary",
   period: { from: new Date("2026-10-01T00:00:00Z"), to: new Date("2026-11-01T00:00:00Z") },
   scopes: [scope("All assets", period(0, null, null), [4, 5, 3]), scope("=Sales", period(1, 1, 2))],
 } as unknown as ExecutiveReport
@@ -25,8 +26,10 @@ describe("executiveCsv", () => {
   it("writes one row per scope, this period then the previous one, rates rounded", () => {
     const [header, all, sales] = executiveCsv(report).split("\r\n")
     const columns = header.split(",")
-    expect(columns).toHaveLength(41)
+    expect(columns).toHaveLength(42)
     expect(columns[40]).toBe('"Status"')
+    // The unit every row is counted in, last so the earlier columns keep their places.
+    expect(columns[41]).toBe('"Counted By"')
     expect(columns[36]).toBe('"Median Time To Resolve Critical (days)"')
     expect(columns.slice(32, 36)).toEqual([
       '"Open Past Due At End"', '"Open Over 90 Days At End"', '"Previous Open Past Due At End"', '"Previous Open Over 90 Days At End"',
@@ -41,12 +44,14 @@ describe("executiveCsv", () => {
     expect(cells.slice(32, 36)).toEqual(['"3"', '"30"', '"4"', '"40"']) // the last point, then the first
     expect(cells.slice(36, 40)).toEqual(['"4.5"', '""', '""', '""']) // medians: this period's Critical only
     expect(cells[40]).toBe('"Behind target"')
+    expect(cells[41]).toBe('"binary"')
     expect(sales.split(",").slice(32, 36)).toEqual(['""', '""', '""', '""']) // no history
     // A tag name that would start a formula is written as text.
     expect(sales.startsWith(`"'=Sales"`)).toBe(true)
   })
 
-  it("names the file after the period", () => {
+  it("names the file after the period, and the unit when it counts by source package", () => {
     expect(executiveCsvFilename(report)).toBe("executive-summary-2026-10-01-to-2026-11-01.csv")
+    expect(executiveCsvFilename({ ...report, unit: "source" })).toBe("executive-summary-2026-10-01-to-2026-11-01-by-source.csv")
   })
 })

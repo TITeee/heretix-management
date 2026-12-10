@@ -251,3 +251,26 @@ describe("no-fix groups count what the asset's own data says about living with t
     expect(byStatus[""]).toMatchObject({ notDependedOn: 0, notInUse: 0 })
   })
 })
+
+describe("buildRemediationPlan counts findings by source package", () => {
+  it("counts the binary packages of one source, version and vulnerability once, at their most severe tier", () => {
+    const kernel = (packageName: string, externalId: string, over: Partial<RemediationAlertInput> = {}) => alert({
+      packageName, packageVersion: "5.14.0-611.el9", ecosystem: "Red Hat:9", sourcePackage: "kernel",
+      externalId, fixedVersion: "5.14.0-612.el9", ...over,
+    })
+    const plan = buildRemediationPlan([
+      kernel("kernel", "CVE-2026-1", { severity: "MEDIUM" }),
+      kernel("kernel-core", "CVE-2026-1", { severity: "HIGH", isKev: true }),
+      kernel("kernel-modules", "CVE-2026-1", { severity: "MEDIUM" }),
+      kernel("kernel", "CVE-2026-2", { severity: "LOW" }),
+      kernel("kernel-core", "CVE-2026-2", { severity: "LOW" }),
+    ], [pkg("kernel", "5.14.0-611.el9", null, [], "Red Hat:9"), pkg("kernel-core", "5.14.0-611.el9", null, [], "Red Hat:9"), pkg("kernel-modules", "5.14.0-611.el9", null, [], "Red Hat:9")])
+    expect(plan.actions).toHaveLength(1)
+    expect(plan.actions[0]).toMatchObject({
+      alertIds: expect.any(Array), kev: 1,
+      findings: 2, kevFindings: 1,
+      findingSeverities: { critical: 0, high: 1, medium: 0, low: 1, na: 0 },
+    })
+    expect(plan.actions[0].alertIds).toHaveLength(5)
+  })
+})

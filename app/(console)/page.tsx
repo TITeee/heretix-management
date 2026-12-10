@@ -19,9 +19,12 @@ import { CriticalPackagesCard } from "@/components/dashboard/critical-packages-c
 import { ProductionAssetsCard } from "@/components/dashboard/production-assets-card"
 import { DashboardTabs, DASHBOARD_TABS } from "@/components/dashboard/dashboard-tabs"
 import { SlaSeverityChart, type SlaSeverityBarData } from "@/components/dashboard/sla-severity-chart"
-import { getAlertSeverityTier } from "@/lib/severity"
+import { getAlertSeverityTier, type SeverityCounts } from "@/lib/severity"
 import { ScanHealthNotice } from "@/components/dashboard/scan-health-notice"
-import { activeAlertsByAsset, activeSeverityCounts, activeSlaCounts, mttrByTier, weeklyCounts } from "@/lib/dashboard-data"
+import { activeAlertsByAsset, activeKevByAsset, activeSeverityCountsFor, activeSeverityForAssets, activeSlaCounts, alertTotals, mttrByTier, statusBreakdown as getStatusBreakdown, topPackages, weeklyCounts } from "@/lib/dashboard-data"
+import { readCountUnit } from "@/lib/count-unit-server"
+import { countUnitNote, type CountUnit } from "@/lib/count-unit"
+import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
 import { connection } from "next/server"
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -46,22 +49,43 @@ function weekStarts(): Date[] {
 
 // ── data fetching ─────────────────────────────────────────────────────────────
 
-async function getDashboardData() {
+/**
+ * Keeps the first alert of each finding (lib/count-unit.ts), in order, up to `take`, when
+ * counting by source: a kernel CVE would otherwise fill a list of ten with its seven binaries.
+ */
+function onePerFinding<A extends { findingKey: string | null; id: string }>(alerts: A[], unit: CountUnit, take: number): A[] {
+  if (unit === "binary") return alerts.slice(0, take)
+  const seen = new Set<string>()
+  return alerts.filter((a) => {
+    const key = a.findingKey ?? a.id
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, take)
+}
+
+// Enough rows to find ten findings among, when one finding has several binary packages.
+const LIST_FETCH = 100
+
+async function tagAssetIds(name: string): Promise<string[]> {
+  return (await prisma.asset.findMany({ where: { assetTags: { some: { tag: { name } } } }, select: { id: true } })).map((a) => a.id)
+}
+
+async function getDashboardData(unit: CountUnit) {
   const starts = weekStarts()
+  const [internetFacingIds, missionCriticalIds] = await Promise.all([tagAssetIds("Internet Facing"), tagAssetIds("Mission Critical")])
 
   const [
     totalAssets,
-    totalAlerts,
-    openAlerts,
-    recentAlerts,
+    totals,
+    recentAlertRows,
     openedPerWeek,
     activeByAsset,
     topPkgGroups,
-    kevAlerts,
+    kevAlertRows,
     internetFacingSeverity,
     missionCriticalSeverity,
     totalPackages,
-    kevCount,
     allTags,
     slaSeverityData,
     resolvedPerWeek,
@@ -69,54 +93,49 @@ async function getDashboardData() {
     mttrData,
   ] = await Promise.all([
     prisma.asset.count(),
-    prisma.alert.count(),
-    prisma.alert.count({ where: { status: "open" } }),
+    alertTotals(unit),
     prisma.alert.findMany({
-      take: 10,
+      take: unit === "binary" ? 10 : LIST_FETCH,
       orderBy: { detectedAt: "desc" },
       include: { asset: { select: { id: true, name: true, hostname: true } } },
     }),
     // A3 trend
-    weeklyCounts("detectedAt", starts),
+    weeklyCounts("detectedAt", starts, unit),
     // B1 top assets, and the tiers of every open alert
-    activeAlertsByAsset(),
-    // B2 top packages
-    prisma.alert.groupBy({
-      by: ["packageName"],
-      _count: { id: true },
-      where: { status: { in: ["open", "in_progress"] } },
-      orderBy: { _count: { id: "desc" } },
-      take: 10,
-    }),
+    activeAlertsByAsset(10, unit),
+    // B2 top packages (source packages when counting by source)
+    topPackages(unit),
     // B3 KEV
     prisma.alert.findMany({
       where: { isKev: true, status: { in: ["open", "in_progress"] } },
       include: { asset: { select: { id: true, name: true, hostname: true } } },
       // Newest first; the more severe one first among alerts found together.
       orderBy: [{ detectedAt: "desc" }, { cvssScore: "desc" }],
-      take: 10,
+      take: unit === "binary" ? 10 : LIST_FETCH,
     }),
     // C1 Internet Facing tag severity
-    activeSeverityCounts({ asset: { assetTags: { some: { tag: { name: "Internet Facing" } } } } }),
+    activeSeverityCountsFor(unit, internetFacingIds),
     // C2 Mission Critical tag severity
-    activeSeverityCounts({ asset: { assetTags: { some: { tag: { name: "Mission Critical" } } } } }),
+    activeSeverityCountsFor(unit, missionCriticalIds),
     // stats
     prisma.package.count(),
-    prisma.alert.count({ where: { isKev: true, status: { in: ["open", "in_progress"] } } }),
     // All tags for Tags tab (default tags first, then alphabetical)
     prisma.tag.findMany({
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
       select: { id: true, name: true, type: true, color: true, isDefault: true },
     }),
     // SLA status for open/in_progress alerts
-    activeSlaCounts(),
+    activeSlaCounts(new Date(), unit),
     // Resolved-alerts trend (for the New vs Resolved chart)
-    weeklyCounts("resolvedAt", starts),
+    weeklyCounts("resolvedAt", starts, unit),
     // Status breakdown across every alert, regardless of status
-    prisma.alert.groupBy({ by: ["status"], _count: { id: true } }),
+    getStatusBreakdown(unit),
     // MTTR: resolved alerts with a resolution timestamp
-    mttrByTier(),
+    mttrByTier(unit),
   ])
+  const { total: totalAlerts, open: openAlerts, kev: kevCount } = totals
+  const recentAlerts = onePerFinding(recentAlertRows, unit, 10)
+  const kevAlerts = onePerFinding(kevAlertRows, unit, 10)
 
   const trendData: AlertsTrendData[] = starts.map((s, i) => ({
     week: s.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
@@ -124,15 +143,12 @@ async function getDashboardData() {
     resolved: resolvedPerWeek[i],
   }))
   const topAssetsData: AssetBarData[] = activeByAsset.topAssets
-  const topPackagesData = topPkgGroups.map((g) => ({ name: g.packageName, count: g._count.id }))
+  const topPackagesData = topPkgGroups
   // Reuses the same open/in_progress alert set already fetched for Top Vulnerable Assets,
   // and so does the Critical stat card: the same tier, from the same alerts.
   const overallSeverity = activeByAsset.overall
   const criticalAlerts = overallSeverity.critical
-  const statusBreakdown = statusGroups.map((g) => ({
-    status: g.status,
-    count: (g._count as { id: number }).id,
-  }))
+  const statusBreakdown = statusGroups
 
   // ── Tags tab: fetch all asset/package relationships for every tag ─────────
   const assetTagIds = allTags.filter((t) => t.type === "asset").map((t) => t.id)
@@ -168,7 +184,7 @@ async function getDashboardData() {
   const activeStatus = ["open", "in_progress"]
 
   const [
-    assetMaxCvss, assetSevAll, assetSev24h, assetKev,
+    assetMaxCvss, assetSevAll, assetSev24h, assetKevMap,
     pkgInstalls,
     pkgMaxCvss, pkgSevAll, pkgSev24h, pkgKev,
   ] = await Promise.all([
@@ -176,18 +192,9 @@ async function getDashboardData() {
       by: ["assetId"], _max: { cvssScore: true },
       where: { assetId: { in: allTaggedAssetIds }, status: { in: activeStatus } },
     }),
-    prisma.alert.groupBy({
-      by: ["assetId", "severity", "cvssScore"], _count: { id: true },
-      where: { assetId: { in: allTaggedAssetIds }, status: { in: activeStatus } },
-    }),
-    prisma.alert.groupBy({
-      by: ["assetId", "severity", "cvssScore"], _count: { id: true },
-      where: { assetId: { in: allTaggedAssetIds }, status: { in: activeStatus }, detectedAt: { gte: since24h } },
-    }),
-    prisma.alert.groupBy({
-      by: ["assetId"], _count: { id: true },
-      where: { assetId: { in: allTaggedAssetIds }, status: { in: activeStatus }, isKev: true },
-    }),
+    activeSeverityForAssets(unit, allTaggedAssetIds),
+    activeSeverityForAssets(unit, allTaggedAssetIds, since24h),
+    activeKevByAsset(unit, allTaggedAssetIds),
     // Every install of a tagged package, to list the versions and the assets each is on.
     prisma.package.findMany({
       where: { name: { in: allTaggedPkgNames } },
@@ -230,15 +237,16 @@ async function getDashboardData() {
   }
 
   const assetMaxCvssMap = new Map(assetMaxCvss.map((g) => [g.assetId, g._max?.cvssScore ?? null]))
-  const assetKevMap = new Map(assetKev.map((g) => [g.assetId, (g._count as { id: number }).id]))
+  const tagCounts = (c: SeverityCounts | undefined): TagSeverityCounts =>
+    c ? { critical: c.critical, high: c.high, medium: c.medium, low: c.low, unknown: c.na } : { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }
 
   function buildAssetItems(assets: { id: string; name: string; hostname: string; assetType: string }[]) {
     return assets
       .map((a) => ({
         id: a.id, name: a.name, hostname: a.hostname, assetType: a.assetType,
         maxCvss: assetMaxCvssMap.get(a.id) ?? null,
-        severityAll: buildSeverityCounts(assetSevAll.filter((r) => r.assetId === a.id)),
-        severity24h: buildSeverityCounts(assetSev24h.filter((r) => r.assetId === a.id)),
+        severityAll: tagCounts(assetSevAll.get(a.id)),
+        severity24h: tagCounts(assetSev24h.get(a.id)),
         kevCount: assetKevMap.get(a.id) ?? 0,
       }))
       .sort((a, b) => (b.maxCvss ?? -1) - (a.maxCvss ?? -1))
@@ -311,6 +319,7 @@ export default async function DashboardPage({
   // beside this page, so without this the build tried to prerender it and ran its queries
   // with no database (prisma:error in every image build).
   await connection()
+  const unit = await readCountUnit()
   const {
     totalAssets,
     totalAlerts,
@@ -331,11 +340,21 @@ export default async function DashboardPage({
     overallSeverity,
     statusBreakdown,
     mttrData,
-  } = await getDashboardData()
+  } = await getDashboardData(unit)
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground" title={countUnitNote(unit)}>Count alerts by</span>
+          <CountUnitToggle unit={unit} />
+        </div>
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        {countUnitNote(unit)}
+      </p>
 
       <ScanHealthNotice />
 

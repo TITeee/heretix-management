@@ -16,6 +16,8 @@ import { Trash2 } from "lucide-react"
 import { SeverityCountBadges } from "@/components/alerts/severity-count-badges"
 import { emptySeverityCounts, type SeverityCounts } from "@/lib/severity"
 import { AddItemsPopover, type AddItemsSource } from "./add-items-popover"
+import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
+import { countUnitNote, type CountUnit } from "@/lib/count-unit"
 
 type AssetItem = {
   id: string
@@ -117,18 +119,20 @@ async function postTagMembers(url: string, body: Record<string, unknown>) {
   if (!res.ok) throw new Error(`${url}: ${res.status}`)
 }
 
-export function TagDetailClient({ id }: { id: string }) {
+export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: CountUnit }) {
   const router = useRouter()
+  // The unit the counts are in (lib/count-unit.ts); changing it asks the server again.
+  const [unit, setUnit] = useState<CountUnit>(initialUnit)
   const [tag, setTag] = useState<TagDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [removingAsset, setRemovingAsset] = useState<string | null>(null)
   const [removingPkg, setRemovingPkg] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/tags/${id}`)
+    const res = await fetch(`/api/tags/${id}?unit=${unit}`)
     if (res.ok) setTag(await res.json())
     setLoading(false)
-  }, [id])
+  }, [id, unit])
 
   useEffect(() => { load() }, [load])
 
@@ -164,17 +168,23 @@ export function TagDetailClient({ id }: { id: string }) {
     <div className="space-y-6">
       {/* Header */}
       <div className="space-y-2">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink href="/tags">Tags</BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>{tag.name}</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Breadcrumb>
+            <BreadcrumbList>
+              <BreadcrumbItem>
+                <BreadcrumbLink href="/tags">Tags</BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{tag.name}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground" title={countUnitNote(unit)}>Count alerts by</span>
+            <CountUnitToggle unit={unit} onChange={setUnit} />
+          </div>
+        </div>
         <div className="flex items-center gap-2">
           <span
             className="flex-shrink-0 [&>svg]:size-6"
@@ -192,6 +202,7 @@ export function TagDetailClient({ id }: { id: string }) {
       <div className="rounded-lg border p-4 space-y-2 w-fit min-w-64">
         <h2 className="text-sm font-semibold">Open Alert Summary</h2>
         <AlertSummaryBadges summary={tag.alertSummary} kevCount={tag.kevCount} />
+        <p className="text-xs text-muted-foreground">{countUnitNote(unit)}</p>
       </div>
 
       {/* Asset Tag Detail */}

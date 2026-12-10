@@ -14,8 +14,12 @@ import {
   BreadcrumbPage,
 } from "@/components/ui/breadcrumb"
 import { connection } from "next/server"
+import { Info } from "lucide-react"
+import { readCountUnit } from "@/lib/count-unit-server"
+import { countUnitNote, type CountUnit } from "@/lib/count-unit"
+import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
 
-async function getAssets() {
+async function getAssets(unit: CountUnit) {
   const assets = await prisma.asset.findMany({
     orderBy: { createdAt: "desc" },
     include: {
@@ -26,7 +30,7 @@ async function getAssets() {
 
   // Counted by the database: reading every open alert to count them here took 2 s and
   // a few hundred MB with 1.7 million alerts.
-  const openMap = await activeSeverityByAsset()
+  const openMap = await activeSeverityByAsset(unit)
 
   // The distinct license strings in each asset's inventory, for the License
   // filter. Unnested in SQL: reading every package row just to collect these
@@ -59,17 +63,24 @@ export default async function AssetsPage() {
   // beside this page, so without this the build tried to prerender it and ran its queries
   // with no database (prisma:error in every image build).
   await connection()
-  const assets = await getAssets()
+  const unit = await readCountUnit()
+  const assets = await getAssets(unit)
 
   return (
     <div className="space-y-4">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbPage>Assets</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbPage>Assets</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground" title={countUnitNote(unit)}>Count alerts by</span>
+          <CountUnitToggle unit={unit} />
+        </div>
+      </div>
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Assets</h1>
         <div className="flex gap-2">
@@ -91,6 +102,10 @@ export default async function AssetsPage() {
           </Link>
         </div>
       </div>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        Open Alerts: {countUnitNote(unit)}
+      </p>
       <AssetsTable data={assets} />
     </div>
   )

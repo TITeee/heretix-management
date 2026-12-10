@@ -1,10 +1,15 @@
 import { prisma } from "@/lib/db"
 import { getAlertSeverityTier } from "@/lib/severity"
 import type { SourceStatus } from "@/lib/heretix-api"
+import { parseCountUnit, type CountUnit } from "@/lib/count-unit"
 
 export type AlertSummary = {
   packageName: string
   packageVersion?: string | null
+  /** The source package the binary package was built from, when it has one. */
+  sourcePackage?: string | null
+  /** Set when the entry stands for several binary packages of one source (groupByFinding). */
+  binaries?: string[]
   externalId: string
   severity: string | null
   cvssScore: number | null
@@ -21,6 +26,39 @@ const SEVERITY_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 function severityKey(a: { severity: string | null; cvssScore: number | null }): string {
   const tier = getAlertSeverityTier(a.severity, a.cvssScore)
   return tier === "na" ? "UNKNOWN" : tier.toUpperCase()
+}
+
+const TIER_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
+
+/**
+ * The alerts as findings (lib/count-unit.ts): one entry per source package, version and
+ * vulnerability, named after the source package and listing its binary packages. Members share
+ * the vulnerability; if their severity differs the most severe is kept.
+ */
+export function groupByFinding(alerts: AlertSummary[]): AlertSummary[] {
+  const byKey = new Map<string, AlertSummary & { binaries: string[] }>()
+  for (const a of alerts) {
+    const source = a.sourcePackage ?? a.packageName
+    const key = [source, a.packageVersion ?? "", a.externalId].join("\x1f")
+    const found = byKey.get(key)
+    if (!found) {
+      byKey.set(key, { ...a, packageName: source, binaries: [a.packageName] })
+      continue
+    }
+    if (!found.binaries.includes(a.packageName)) found.binaries.push(a.packageName)
+    if (TIER_ORDER.indexOf(severityKey(a)) < TIER_ORDER.indexOf(severityKey(found))) {
+      found.severity = a.severity
+      found.cvssScore = a.cvssScore
+    }
+    if (!found.note && a.note) found.note = a.note
+  }
+  return [...byKey.values()]
+}
+
+/** "openssl 3.0.7", with the number of binary packages when the entry stands for several. */
+function packageLabel(a: AlertSummary): string {
+  const pkg = a.packageVersion ? `${a.packageName} ${a.packageVersion}` : a.packageName
+  return a.binaries && a.binaries.length > 1 ? `${pkg} (${a.binaries.length} packages)` : pkg
 }
 
 function meetsMinSeverity(alert: AlertSummary, min: string): boolean {
@@ -63,7 +101,9 @@ export async function notifySlackIfNeeded(params: {
 
   if (filtered.length === 0) return
 
-  const text = buildMessage(assetName, triggerType, filtered)
+  // SLACK_COUNT_UNIT: count by binary package (every alert, the default) or by source package.
+  const unit = parseCountUnit(cfg.SLACK_COUNT_UNIT)
+  const text = buildMessage(assetName, triggerType, unit === "source" ? groupByFinding(filtered) : filtered, unit)
 
   await fetch(cfg.SLACK_WEBHOOK_URL, {
     method: "POST",
@@ -73,37 +113,36 @@ export async function notifySlackIfNeeded(params: {
   })
 }
 
-function buildMessage(assetName: string, triggerType: TriggerType, alerts: AlertSummary[]): string {
+export function buildMessage(assetName: string, triggerType: TriggerType, alerts: AlertSummary[], unit: CountUnit = "binary"): string {
   const ts = new Date().toISOString()
+  // Said in every headline counted by source, so a count is never read in the other unit.
+  const bySource = unit === "source" ? " (by source package)" : ""
 
   if (triggerType === "scan_held") {
     const shown = alerts.slice(0, 10).map((a) => {
-      const pkg = a.packageVersion ? `${a.packageName} ${a.packageVersion}` : a.packageName
-      return `${a.externalId}  ${pkg}`
+      return `${a.externalId}  ${packageLabel(a)}`
     })
     const more = alerts.length > shown.length ? `\n…and ${alerts.length - shown.length} more` : ""
     const intro = "heretix-api stopped reporting an unusually large share of this asset's open alerts although their packages did not change, so none of them were auto-resolved. Check heretix-api's data."
-    return `⛔ *Scan kept ${alerts.length} alert(s) open* on *${assetName}*\n\n${intro}\n\n${shown.join("\n")}${more}\n\n${ts}`
+    return `⛔ *Scan kept ${alerts.length} alert(s) open${bySource}* on *${assetName}*\n\n${intro}\n\n${shown.join("\n")}${more}\n\n${ts}`
   }
 
   if (triggerType === "reopened" || triggerType === "fix_available") {
     const shown = alerts.slice(0, 10).map((a) => {
-      const pkg = a.packageVersion ? `${a.packageName} ${a.packageVersion}` : a.packageName
-      return `${a.externalId}  ${pkg}  ${severityKey(a)}${a.note ? `  (${a.note})` : ""}`
+      return `${a.externalId}  ${packageLabel(a)}  ${severityKey(a)}${a.note ? `  (${a.note})` : ""}`
     })
     const more = alerts.length > shown.length ? `\n…and ${alerts.length - shown.length} more` : ""
     const headline = triggerType === "reopened"
-      ? `🔁 *${alerts.length} alert(s) reopened*`
-      : `🩹 *${alerts.length} alert(s) now have a fix*`
+      ? `🔁 *${alerts.length} alert(s) reopened${bySource}*`
+      : `🩹 *${alerts.length} alert(s) now have a fix${bySource}*`
     return `${headline} on *${assetName}*\n\n${shown.join("\n")}${more}\n\n${ts}`
   }
 
   if (triggerType === "kev_added") {
     const lines = alerts.map((a) => {
-      const pkg = a.packageVersion ? `${a.packageName} ${a.packageVersion}` : a.packageName
-      return `${a.externalId}  ${pkg}  ${severityKey(a)}`
+      return `${a.externalId}  ${packageLabel(a)}  ${severityKey(a)}`
     })
-    return `🔴 *${alerts.length} alert(s) added to CISA KEV* on *${assetName}*\n\n${lines.join("\n")}\n\n${ts}`
+    return `🔴 *${alerts.length} alert(s) added to CISA KEV${bySource}* on *${assetName}*\n\n${lines.join("\n")}\n\n${ts}`
   }
 
   // Group by severity tier. Keyed by tier, not the raw word, so a value the
@@ -126,8 +165,8 @@ function buildMessage(assetName: string, triggerType: TriggerType, alerts: Alert
 
   const emoji = triggerType === "detected" ? "🚨" : "⚠️"
   const verb = triggerType === "detected"
-    ? `${alerts.length} new alert(s) detected`
-    : `${alerts.length} alert(s) severity changed`
+    ? `${alerts.length} new alert(s) detected${bySource}`
+    : `${alerts.length} alert(s) severity changed${bySource}`
 
   return `${emoji} *${verb}* on *${assetName}*\n\n${severityLines}\n\n${ts}`
 }

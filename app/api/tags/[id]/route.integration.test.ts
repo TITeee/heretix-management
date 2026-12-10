@@ -8,8 +8,8 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { id: "u1", email: "test@example.com", name: "Test User", role: "admin" } }),
 }))
 
-function get(id: string) {
-  return GET(new NextRequest(`http://localhost/api/tags/${id}`), { params: Promise.resolve({ id }) })
+function get(id: string, query = "") {
+  return GET(new NextRequest(`http://localhost/api/tags/${id}${query}`), { params: Promise.resolve({ id }) })
 }
 
 async function createAsset(name: string) {
@@ -68,4 +68,27 @@ describe("GET /api/tags/[id]", () => {
     const body = await (await get(tag.id)).json()
     expect(body.packageAssets).toEqual({})
   })
+
+  it("counts the binary packages of one source and vulnerability once by source package", async () => {
+    const host = await createAsset("rhel")
+    const tag = await prisma.tag.create({ data: { name: "prod", type: "asset", assetTags: { create: [{ assetId: host.id }] } } })
+    for (const [name, severity] of [["kernel", "MEDIUM"], ["kernel-core", "HIGH"], ["kernel-modules", "MEDIUM"]]) {
+      await prisma.alert.create({
+        data: {
+          assetId: host.id, packageName: name, packageVersion: "5.14.0-611.el9", ecosystem: "Red Hat:9", sourcePackage: "kernel",
+          externalId: "CVE-2026-9100", sources: ["red-hat"], severity, isKev: true, status: "open",
+        },
+      })
+    }
+
+    const binary = await (await get(tag.id)).json()
+    expect(binary.kevCount).toBe(3)
+    expect(binary.assetAlertSeverities[host.id]).toMatchObject({ high: 1, medium: 2 })
+
+    const source = await (await get(tag.id, "?unit=source")).json()
+    expect(source.kevCount).toBe(1)
+    expect(source.alertSummary).toEqual({ HIGH: 1 })
+    expect(source.assetAlertSeverities[host.id]).toMatchObject({ high: 1, medium: 0 })
+  })
 })
+

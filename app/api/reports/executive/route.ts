@@ -18,7 +18,7 @@ export const GET = withApiErrorHandling("reports.executive", async (req: NextReq
   const request = parseReportRequest(params)
   if ("error" in request) return NextResponse.json({ error: request.error }, { status: 400 })
 
-  const report = await buildExecutiveReport({ period: request.period, tagIds: request.tagIds })
+  const report = await buildExecutiveReport({ period: request.period, tagIds: request.tagIds, unit: request.unit })
   if (params.get("format") === "json") {
     return NextResponse.json(report, { headers: { "Cache-Control": "no-store" } })
   }

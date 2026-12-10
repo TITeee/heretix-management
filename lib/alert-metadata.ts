@@ -68,6 +68,7 @@ export function diffAlertMetadata(
     externalId: string
     detectedAt: Date
     status: string
+    sourcePackage?: string | null
   },
   incoming: AlertMetadataUpdate,
   slaConfig: SlaConfig
@@ -83,6 +84,7 @@ export function diffAlertMetadata(
     slack.severityChanged = {
       packageName: alert.packageName,
       packageVersion: alert.packageVersion,
+      sourcePackage: alert.sourcePackage ?? null,
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,
@@ -93,6 +95,7 @@ export function diffAlertMetadata(
     slack.kevAdded = {
       packageName: alert.packageName,
       packageVersion: alert.packageVersion,
+      sourcePackage: alert.sourcePackage ?? null,
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,
@@ -103,6 +106,7 @@ export function diffAlertMetadata(
     slack.fixAvailable = {
       packageName: alert.packageName,
       packageVersion: alert.packageVersion,
+      sourcePackage: alert.sourcePackage ?? null,
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,

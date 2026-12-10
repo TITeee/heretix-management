@@ -5,9 +5,36 @@ import { buildAlertSummary } from "@/components/alerts/alert-summary-badges"
 import { countSeverityByKey, type SeverityCounts } from "@/lib/severity"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
+import { COUNT_UNIT_COOKIE, parseCountUnit } from "@/lib/count-unit"
+import { findingSummary } from "@/lib/source-view"
+import { emptySeverityCounts, getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
+
+const TIER_RANK: Record<SeverityTier, number> = { critical: 0, high: 1, medium: 2, low: 3, na: 4 }
+
+/**
+ * Open alerts counted as findings (lib/count-unit.ts): the summary over all of them, and the
+ * findings per asset by tier, each at its most severe alert's tier.
+ */
+async function findingCounts(where: object): Promise<{ summary: Record<string, number>; kevCount: number; byAsset: Record<string, SeverityCounts> }> {
+  const alerts = await prisma.alert.findMany({
+    where: { ...where, status: { in: ["open", "in_progress"] } },
+    select: { assetId: true, findingKey: true, packageName: true, sourcePackage: true, severity: true, cvssScore: true, isKev: true },
+  })
+  const { summary, kevCount } = findingSummary(alerts)
+  const tierOf = new Map<string, { assetId: string; tier: SeverityTier }>()
+  alerts.forEach((a, i) => {
+    const key = a.findingKey ?? `alone:${i}`
+    const tier = getAlertSeverityTier(a.severity, a.cvssScore)
+    const found = tierOf.get(key)
+    if (!found || TIER_RANK[tier] < TIER_RANK[found.tier]) tierOf.set(key, { assetId: a.assetId, tier })
+  })
+  const byAsset: Record<string, SeverityCounts> = {}
+  for (const { assetId, tier } of tierOf.values()) (byAsset[assetId] ??= emptySeverityCounts())[tier]++
+  return { summary, kevCount, byAsset }
+}
 
 export const GET = withApiErrorHandling("tags.get", async (
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
   const session = await auth()
@@ -22,6 +49,9 @@ export const GET = withApiErrorHandling("tags.get", async (
     },
   })
   if (!tag) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+  // The unit to count in (lib/count-unit.ts): `?unit=`, else the user's own.
+  const unit = parseCountUnit(req.nextUrl.searchParams.get("unit") ?? req.cookies.get(COUNT_UNIT_COOKIE)?.value)
 
   // Alert aggregation
   let alertSummary: Record<string, number> = {}
@@ -53,7 +83,17 @@ export const GET = withApiErrorHandling("tags.get", async (
   // Open alerts per asset, split by severity tier. Tiered the same way as
   // alertSummary above, so a tag's per-asset badges add up to its summary.
   let assetAlertSeverities: Record<string, SeverityCounts> = {}
-  if (tag.type === "asset") {
+  if (unit === "source") {
+    // By source package: the binary packages of one source, version and vulnerability once.
+    // The per-package rows of a package tag count that package's own alerts either way.
+    const scope = tag.type === "asset"
+      ? { assetId: { in: tag.assetTags.map(at => at.assetId) } }
+      : { packageName: { in: tag.packageTags.map(pt => pt.packageName) } }
+    const counted = await findingCounts(scope)
+    alertSummary = counted.summary
+    kevCount = counted.kevCount
+    if (tag.type === "asset") assetAlertSeverities = counted.byAsset
+  } else if (tag.type === "asset") {
     const openAlerts = await prisma.alert.findMany({
       where: { assetId: { in: tag.assetTags.map(at => at.assetId) }, status: { in: ["open", "in_progress"] } },
       select: { assetId: true, severity: true, cvssScore: true },

@@ -213,6 +213,7 @@ async function scanAssetNow(
     const summarize = (a: (typeof existingAlerts)[number], note: string): AlertSummary => ({
       packageName: a.packageName,
       packageVersion: a.packageVersion,
+      sourcePackage: a.sourcePackage,
       externalId: a.externalId,
       severity: a.severity,
       cvssScore: a.cvssScore,
@@ -537,6 +538,7 @@ async function scanAssetNow(
       newAlertsList.push({
         packageName,
         packageVersion,
+        sourcePackage,
         externalId,
         severity,
         cvssScore,
@@ -718,7 +720,7 @@ async function scanAssetNow(
     const heldCount = decision.held.length
     const heldAlertsList: AlertSummary[] = decision.held.map((id) => {
       const a = byId.get(id)!
-      return { packageName: a.packageName, packageVersion: a.packageVersion, externalId: a.externalId, severity: a.severity, cvssScore: a.cvssScore }
+      return { packageName: a.packageName, packageVersion: a.packageVersion, sourcePackage: a.sourcePackage, externalId: a.externalId, severity: a.severity, cvssScore: a.cvssScore }
     })
 
     // Keep which packages were cut, so the pages can say so: the alerts are only

@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import type { CountUnit } from "@/lib/count-unit"
 import { NOT_A_FIX_REASONS } from "@/lib/scan-resolve"
 import { IGNORE_REASONS } from "@/lib/vex"
 import type { ReportPeriod } from "./period"
@@ -14,6 +16,17 @@ import type { ReportPeriod } from "./period"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const STATUS_EVENTS = ["status_changed", "vex_imported"]
+
+/**
+ * What one counted thing is (lib/count-unit.ts): an alert, by binary package, or a finding, by
+ * source package (Alert.findingKey: the alerts of one asset sharing a source package, its
+ * version and a vulnerability). Every query below groups the alerts by this key first and
+ * counts the groups, so a finding counts once: as KEV, Critical, overdue, without a fix, when
+ * any of its alerts is; detected when its first alert was, resolved when its last resolution
+ * in the period was. By binary package each group is one alert, as these counted before.
+ */
+const unitKey = (unit: CountUnit, alias = "a") =>
+  unit === "source" ? Prisma.raw(`${alias}."findingKey"`) : Prisma.raw(`${alias}.id`)
 
 export type OpenNow = {
   assetId: string
@@ -33,23 +46,33 @@ export type OpenNow = {
 }
 
 /** The open (open or in progress) findings of each asset as they stand at `now`. */
-export async function openNow(now: Date, overdueLongDays: number): Promise<OpenNow[]> {
+export async function openNow(now: Date, overdueLongDays: number, unit: CountUnit = "binary"): Promise<OpenNow[]> {
   const longAgo = new Date(now.getTime() - overdueLongDays * DAY_MS)
   const rows = await prisma.$queryRaw<Record<keyof OpenNow, string | bigint>[]>`
+    WITH g AS (
+      SELECT a."assetId",
+        bool_or(a."isKev") AS kev,
+        bool_or(a."severityTier" = 'critical') AS critical,
+        bool_or(a."externalId" LIKE 'MAL-%') AS malicious,
+        min(a."dueDate") AS due,
+        bool_or(a."fixedVersion" IS NULL) AS "noFix"
+      FROM "Alert" a
+      WHERE a.status IN ('open', 'in_progress')
+      GROUP BY a."assetId", ${unitKey(unit)}
+    )
     SELECT "assetId",
       count(*) AS alerts,
-      count(*) FILTER (WHERE "isKev") AS kev,
-      count(*) FILTER (WHERE "severityTier" = 'critical') AS critical,
-      count(*) FILTER (WHERE "externalId" LIKE 'MAL-%') AS malicious,
-      count(*) FILTER (WHERE "dueDate" < ${now}) AS overdue,
-      count(*) FILTER (WHERE "isKev" AND "dueDate" < ${now}) AS "kevOverdue",
-      count(*) FILTER (WHERE "dueDate" < ${longAgo}) AS "overdueLong",
-      count(*) FILTER (WHERE "fixedVersion" IS NULL) AS "noFix",
-      count(*) FILTER (WHERE "fixedVersion" IS NULL AND "isKev") AS "noFixKev",
-      count(*) FILTER (WHERE "fixedVersion" IS NULL AND "severityTier" = 'critical') AS "noFixCritical",
-      min("dueDate") FILTER (WHERE "dueDate" < ${longAgo}) AS "oldestDue"
-    FROM "Alert"
-    WHERE status IN ('open', 'in_progress')
+      count(*) FILTER (WHERE kev) AS kev,
+      count(*) FILTER (WHERE critical) AS critical,
+      count(*) FILTER (WHERE malicious) AS malicious,
+      count(*) FILTER (WHERE due < ${now}) AS overdue,
+      count(*) FILTER (WHERE kev AND due < ${now}) AS "kevOverdue",
+      count(*) FILTER (WHERE due < ${longAgo}) AS "overdueLong",
+      count(*) FILTER (WHERE "noFix") AS "noFix",
+      count(*) FILTER (WHERE "noFix" AND kev) AS "noFixKev",
+      count(*) FILTER (WHERE "noFix" AND critical) AS "noFixCritical",
+      min(due) FILTER (WHERE due < ${longAgo}) AS "oldestDue"
+    FROM g
     GROUP BY "assetId"
   `
   return rows.map((r) => ({
@@ -79,12 +102,13 @@ export type NoFixRisk = {
 }
 
 /** Open findings with no fixed version that are known exploited or Critical, per asset, package and fix status. */
-export async function noFixRisks(): Promise<NoFixRisk[]> {
+export async function noFixRisks(unit: CountUnit = "binary"): Promise<NoFixRisk[]> {
+  const key = unitKey(unit, `"Alert"`)
   const rows = await prisma.$queryRaw<{ assetId: string; target: string; fixStatus: string | null; alerts: bigint; kev: bigint; critical: bigint }[]>`
     SELECT "assetId", coalesce("sourcePackage", "packageName") AS target, "fixStatus",
-      count(*) AS alerts,
-      count(*) FILTER (WHERE "isKev") AS kev,
-      count(*) FILTER (WHERE "severityTier" = 'critical') AS critical
+      count(DISTINCT ${key}) AS alerts,
+      count(DISTINCT ${key}) FILTER (WHERE "isKev") AS kev,
+      count(DISTINCT ${key}) FILTER (WHERE "severityTier" = 'critical') AS critical
     FROM "Alert"
     WHERE status IN ('open', 'in_progress') AND "fixedVersion" IS NULL
       AND ("isKev" OR "severityTier" = 'critical')
@@ -132,12 +156,15 @@ export type Flows = {
 const acceptedLabel = IGNORE_REASONS.accepted_risk
 
 /** What happened in [from, to) to the findings of each asset. */
-export async function flows(period: ReportPeriod): Promise<Flows[]> {
+export async function flows(period: ReportPeriod, unit: CountUnit = "binary"): Promise<Flows[]> {
   const { from, to } = period
+  const key = unitKey(unit)
   const [detected, resolved, spread, ignored] = await Promise.all([
     prisma.$queryRaw<{ assetId: string; n: bigint }[]>`
-      SELECT "assetId", count(*) AS n FROM "Alert"
-      WHERE "detectedAt" >= ${from} AND "detectedAt" < ${to}
+      SELECT "assetId", count(*) AS n FROM (
+        SELECT a."assetId", min(a."detectedAt") AS detected FROM "Alert" a GROUP BY a."assetId", ${key}
+      ) g
+      WHERE detected >= ${from} AND detected < ${to}
       GROUP BY "assetId"
     `,
     // The last resolution in the period of each alert, against its detection and due date.
@@ -150,16 +177,22 @@ export async function flows(period: ReportPeriod): Promise<Flows[]> {
           AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
         ORDER BY e."alertId", e."createdAt" DESC
       )
-      SELECT a."assetId",
+      , g AS (
+        SELECT a."assetId", max(r.at) AS at, min(a."detectedAt") AS detected, min(a."dueDate") AS due,
+          min(CASE a."severityTier" WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END) AS rank
+        FROM r JOIN "Alert" a ON a.id = r."alertId"
+        GROUP BY a."assetId", ${key}
+      )
+      SELECT "assetId",
         count(*) AS resolved,
-        count(*) FILTER (WHERE a."dueDate" IS NOT NULL) AS "withDue",
-        count(*) FILTER (WHERE a."dueDate" IS NOT NULL AND r.at <= a."dueDate") AS "onTime",
-        coalesce(sum(extract(epoch FROM r.at - a."detectedAt")) FILTER (WHERE a."severityTier" = 'critical'), 0) AS "secCritical",
-        count(*) FILTER (WHERE a."severityTier" = 'critical') AS "nCritical",
-        coalesce(sum(extract(epoch FROM r.at - a."detectedAt")) FILTER (WHERE a."severityTier" = 'high'), 0) AS "secHigh",
-        count(*) FILTER (WHERE a."severityTier" = 'high') AS "nHigh"
-      FROM r JOIN "Alert" a ON a.id = r."alertId"
-      GROUP BY a."assetId"
+        count(*) FILTER (WHERE due IS NOT NULL) AS "withDue",
+        count(*) FILTER (WHERE due IS NOT NULL AND at <= due) AS "onTime",
+        coalesce(sum(extract(epoch FROM at - detected)) FILTER (WHERE rank = 0), 0) AS "secCritical",
+        count(*) FILTER (WHERE rank = 0) AS "nCritical",
+        coalesce(sum(extract(epoch FROM at - detected)) FILTER (WHERE rank = 1), 0) AS "secHigh",
+        count(*) FILTER (WHERE rank = 1) AS "nHigh"
+      FROM g
+      GROUP BY "assetId"
     `,
     // The same resolutions counted by time to resolve, for the median: a mean cannot be added
     // up across assets into a median, but these counts can.
@@ -172,10 +205,16 @@ export async function flows(period: ReportPeriod): Promise<Flows[]> {
           AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
         ORDER BY e."alertId", e."createdAt" DESC
       )
-      SELECT a."assetId", a."severityTier" AS tier,
-        round(extract(epoch FROM r.at - a."detectedAt") / 8640)::int AS tenths, count(*) AS n
-      FROM r JOIN "Alert" a ON a.id = r."alertId"
-      WHERE a."severityTier" IN ('critical', 'high')
+      , g AS (
+        SELECT a."assetId", max(r.at) AS at, min(a."detectedAt") AS detected,
+          min(CASE a."severityTier" WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END) AS rank
+        FROM r JOIN "Alert" a ON a.id = r."alertId"
+        GROUP BY a."assetId", ${key}
+      )
+      SELECT "assetId", CASE rank WHEN 0 THEN 'critical' ELSE 'high' END AS tier,
+        round(extract(epoch FROM at - detected) / 8640)::int AS tenths, count(*) AS n
+      FROM g
+      WHERE rank IN (0, 1)
       GROUP BY 1, 2, 3
     `,
     // Set aside in the period: accepted risk by the status change that set it, or by a later
@@ -192,11 +231,16 @@ export async function flows(period: ReportPeriod): Promise<Flows[]> {
           AND ((e.type = ANY(${STATUS_EVENTS}) AND e.data->>'to' = 'ignored') OR e.type = 'ignore_reason_changed')
         GROUP BY e."alertId"
       )
-      SELECT a."assetId",
-        count(*) FILTER (WHERE i.accepted) AS accepted,
-        count(*) FILTER (WHERE NOT i.accepted) AS other
-      FROM i JOIN "Alert" a ON a.id = i."alertId"
-      GROUP BY a."assetId"
+      , g AS (
+        SELECT a."assetId", bool_or(i.accepted) AS accepted
+        FROM i JOIN "Alert" a ON a.id = i."alertId"
+        GROUP BY a."assetId", ${key}
+      )
+      SELECT "assetId",
+        count(*) FILTER (WHERE accepted) AS accepted,
+        count(*) FILTER (WHERE NOT accepted) AS other
+      FROM g
+      GROUP BY "assetId"
     `,
   ])
 
@@ -256,7 +300,8 @@ export type OpenAt = {
  * is open until resolvedAt, or updatedAt when it is set aside without one, which is the closest
  * the columns can say.
  */
-export async function openAt(points: Date[], agedDays: number): Promise<OpenAt[]> {
+export async function openAt(points: Date[], agedDays: number, unit: CountUnit = "binary"): Promise<OpenAt[]> {
+  const key = unitKey(unit)
   if (points.length === 0) return []
   // Columns hold UTC without a zone; a zone in the text is ignored by the cast, leaving UTC.
   const isoPoints = points.map((p) => p.toISOString())
@@ -274,17 +319,17 @@ export async function openAt(points: Date[], agedDays: number): Promise<OpenAt[]
       SELECT "alertId", min(since) AS at FROM ev GROUP BY "alertId"
     ),
     segs AS (
-      SELECT a."assetId", a."detectedAt" AS since,
+      SELECT a."assetId", ${key} AS k, a."detectedAt" AS since,
         coalesce(f.at, CASE WHEN a.status IN ('open', 'in_progress') THEN NULL ELSE coalesce(a."resolvedAt", a."updatedAt") END) AS until,
         'open' AS st, a."dueDate" AS due, a."detectedAt" AS detected
       FROM "Alert" a LEFT JOIN first_ev f ON f."alertId" = a.id
       UNION ALL
-      SELECT a."assetId", ev.since, ev.until, ev.st, a."dueDate", a."detectedAt"
+      SELECT a."assetId", ${key}, ev.since, ev.until, ev.st, a."dueDate", a."detectedAt"
       FROM ev JOIN "Alert" a ON a.id = ev."alertId"
     )
-    SELECT s."assetId", p.i, count(*) AS open,
-      count(*) FILTER (WHERE s.due < p.t) AS overdue,
-      count(*) FILTER (WHERE s.detected < p.t - make_interval(days => ${agedDays}::int)) AS aged
+    SELECT s."assetId", p.i, count(DISTINCT s.k) AS open,
+      count(DISTINCT s.k) FILTER (WHERE s.due < p.t) AS overdue,
+      count(DISTINCT s.k) FILTER (WHERE s.detected < p.t - make_interval(days => ${agedDays}::int)) AS aged
     FROM segs s JOIN pts p ON s.since <= p.t AND (s.until IS NULL OR s.until > p.t)
     WHERE s.st IN ('open', 'in_progress')
     GROUP BY s."assetId", p.i
@@ -294,6 +339,8 @@ export async function openAt(points: Date[], agedDays: number): Promise<OpenAt[]
 
 export type AcceptedRisk = {
   assetId: string
+  /** The finding it belongs to (Alert.findingKey), to count it once by source package. */
+  findingKey: string | null
   packageName: string
   sourcePackage: string | null
   isKev: boolean
@@ -307,7 +354,7 @@ export type AcceptedRisk = {
 /** The findings now set aside as accepted risk that are known exploited or Critical. */
 export async function acceptedRisks(): Promise<AcceptedRisk[]> {
   const rows = await prisma.$queryRaw<(Omit<AcceptedRisk, "critical"> & { tier: string | null })[]>`
-    SELECT a."assetId", a."packageName", a."sourcePackage", a."isKev", a."severityTier" AS tier,
+    SELECT a."assetId", a."findingKey", a."packageName", a."sourcePackage", a."isKev", a."severityTier" AS tier,
       acc.at AS "acceptedAt", acc.who AS "acceptedBy", acc.reason
     FROM "Alert" a
     LEFT JOIN LATERAL (
