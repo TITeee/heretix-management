@@ -88,6 +88,7 @@ export function diffAlertMetadata(
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,
+      isKev: incoming.isKev ?? alert.isKev,
     }
   }
   if (!alert.isKev && (incoming.isKev ?? false)) {
@@ -99,6 +100,7 @@ export function diffAlertMetadata(
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,
+      isKev: true,
     }
   }
   if ((alert.status === "open" || alert.status === "in_progress") && !alert.fixedVersion && incoming.fixedVersion) {
@@ -110,6 +112,7 @@ export function diffAlertMetadata(
       externalId: alert.externalId,
       severity: incoming.severity ?? null,
       cvssScore: incoming.cvssScore ?? null,
+      isKev: incoming.isKev ?? alert.isKev,
       note: `fixed in ${incoming.fixedVersion}`,
     }
   }

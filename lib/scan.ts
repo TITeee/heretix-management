@@ -217,6 +217,7 @@ async function scanAssetNow(
       externalId: a.externalId,
       severity: a.severity,
       cvssScore: a.cvssScore,
+      isKev: a.isKev,
       note,
     })
     // A first scan of a new asset can report thousands of brand-new findings;
@@ -542,6 +543,7 @@ async function scanAssetNow(
         externalId,
         severity,
         cvssScore,
+        isKev,
       })
     }
 
@@ -720,7 +722,7 @@ async function scanAssetNow(
     const heldCount = decision.held.length
     const heldAlertsList: AlertSummary[] = decision.held.map((id) => {
       const a = byId.get(id)!
-      return { packageName: a.packageName, packageVersion: a.packageVersion, sourcePackage: a.sourcePackage, externalId: a.externalId, severity: a.severity, cvssScore: a.cvssScore }
+      return { packageName: a.packageName, packageVersion: a.packageVersion, sourcePackage: a.sourcePackage, externalId: a.externalId, severity: a.severity, cvssScore: a.cvssScore, isKev: a.isKev }
     })
 
     // Keep which packages were cut, so the pages can say so: the alerts are only

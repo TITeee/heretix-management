@@ -13,6 +13,8 @@ export type AlertSummary = {
   externalId: string
   severity: string | null
   cvssScore: number | null
+  /** On the CISA KEV list. */
+  isKev?: boolean
   /** Why it is listed, where the trigger needs saying (a reopened alert: what reopened it). */
   note?: string
 }
@@ -51,6 +53,7 @@ export function groupByFinding(alerts: AlertSummary[]): AlertSummary[] {
       found.cvssScore = a.cvssScore
     }
     if (!found.note && a.note) found.note = a.note
+    if (a.isKev) found.isKev = true
   }
   return [...byKey.values()]
 }
@@ -103,7 +106,12 @@ export async function notifySlackIfNeeded(params: {
 
   // SLACK_COUNT_UNIT: count by binary package (every alert, the default) or by source package.
   const unit = parseCountUnit(cfg.SLACK_COUNT_UNIT)
-  const text = buildMessage(assetName, triggerType, unit === "source" ? groupByFinding(filtered) : filtered, unit)
+  const tagRows = assetTagIds.length > 0
+    ? await prisma.tag.findMany({ where: { id: { in: assetTagIds } }, select: { name: true }, orderBy: { name: "asc" } })
+    : []
+  const text = buildMessage(
+    assetName, triggerType, unit === "source" ? groupByFinding(filtered) : filtered, unit, tagRows.map((t) => t.name)
+  )
 
   await fetch(cfg.SLACK_WEBHOOK_URL, {
     method: "POST",
@@ -113,62 +121,82 @@ export async function notifySlackIfNeeded(params: {
   })
 }
 
-export function buildMessage(assetName: string, triggerType: TriggerType, alerts: AlertSummary[], unit: CountUnit = "binary"): string {
+const TIER_EMOJI: Record<string, string> = { CRITICAL: "🔴", HIGH: "🟠", MEDIUM: "🟡", LOW: "🔵", UNKNOWN: "⚪" }
+
+// How many entries a message lists, tags it names and packages it summarizes. The rest is counted.
+const MAX_LISTED = 10
+const MAX_TAGS = 5
+const MAX_PACKAGES = 5
+
+/** "Tags: production, web (+2)", or nothing for an asset without tags. */
+function tagLine(tags: string[]): string {
+  if (tags.length === 0) return ""
+  const shown = tags.slice(0, MAX_TAGS).join(", ")
+  return `Tags: ${shown}${tags.length > MAX_TAGS ? ` (+${tags.length - MAX_TAGS})` : ""}\n`
+}
+
+/**
+ * The part every alert message shares: the count per severity, the most severe entries (highest
+ * score first, KEV first among equals) and, when there is more than one, the packages with most.
+ */
+function summaryBody(alerts: AlertSummary[]): string {
+  const perTier = new Map<string, number>()
+  for (const a of alerts) perTier.set(severityKey(a), (perTier.get(severityKey(a)) ?? 0) + 1)
+  const counts = TIER_ORDER.filter((t) => perTier.has(t))
+    .map((t) => `${TIER_EMOJI[t]} ${t} ${perTier.get(t)}`)
+    .join("  |  ")
+
+  const ranked = [...alerts].sort(
+    (x, y) =>
+      TIER_ORDER.indexOf(severityKey(x)) - TIER_ORDER.indexOf(severityKey(y)) ||
+      (y.cvssScore ?? -1) - (x.cvssScore ?? -1) ||
+      Number(y.isKev ?? false) - Number(x.isKev ?? false)
+  )
+  const lines = ranked.slice(0, MAX_LISTED).map((a) => {
+    const tier = severityKey(a)
+    return `${TIER_EMOJI[tier]} ${a.externalId}  ${packageLabel(a)}  ${tier}${a.isKev ? "  🔥 KEV" : ""}${a.note ? `  (${a.note})` : ""}`
+  })
+  const more = alerts.length > lines.length ? `\n…and ${alerts.length - lines.length} more` : ""
+
+  const perPackage = new Map<string, number>()
+  for (const a of alerts) perPackage.set(a.packageName, (perPackage.get(a.packageName) ?? 0) + 1)
+  const packages = perPackage.size > 1
+    ? "\n\nMost affected packages\n" +
+      [...perPackage.entries()]
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, MAX_PACKAGES)
+        .map(([name, n]) => `${name} (${n})`)
+        .join(", ")
+    : ""
+
+  return `${counts}\n\nTop by severity\n${lines.join("\n")}${more}${packages}`
+}
+
+export function buildMessage(
+  assetName: string,
+  triggerType: TriggerType,
+  alerts: AlertSummary[],
+  unit: CountUnit = "binary",
+  tags: string[] = []
+): string {
   const ts = new Date().toISOString()
   // Said in every headline counted by source, so a count is never read in the other unit.
   const bySource = unit === "source" ? " (by source package)" : ""
+  const body = summaryBody(alerts)
+  const tagsLine = tagLine(tags)
 
   if (triggerType === "scan_held") {
-    const shown = alerts.slice(0, 10).map((a) => {
-      return `${a.externalId}  ${packageLabel(a)}`
-    })
-    const more = alerts.length > shown.length ? `\n…and ${alerts.length - shown.length} more` : ""
     const intro = "heretix-api stopped reporting an unusually large share of this asset's open alerts although their packages did not change, so none of them were auto-resolved. Check heretix-api's data."
-    return `⛔ *Scan kept ${alerts.length} alert(s) open${bySource}* on *${assetName}*\n\n${intro}\n\n${shown.join("\n")}${more}\n\n${ts}`
+    return `⛔ *Scan kept ${alerts.length} alert(s) open${bySource}* on *${assetName}*\n${tagsLine}\n${intro}\n\n${body}\n\n${ts}`
   }
 
-  if (triggerType === "reopened" || triggerType === "fix_available") {
-    const shown = alerts.slice(0, 10).map((a) => {
-      return `${a.externalId}  ${packageLabel(a)}  ${severityKey(a)}${a.note ? `  (${a.note})` : ""}`
-    })
-    const more = alerts.length > shown.length ? `\n…and ${alerts.length - shown.length} more` : ""
-    const headline = triggerType === "reopened"
-      ? `🔁 *${alerts.length} alert(s) reopened${bySource}*`
-      : `🩹 *${alerts.length} alert(s) now have a fix${bySource}*`
-    return `${headline} on *${assetName}*\n\n${shown.join("\n")}${more}\n\n${ts}`
-  }
-
-  if (triggerType === "kev_added") {
-    const lines = alerts.map((a) => {
-      return `${a.externalId}  ${packageLabel(a)}  ${severityKey(a)}`
-    })
-    return `🔴 *${alerts.length} alert(s) added to CISA KEV${bySource}* on *${assetName}*\n\n${lines.join("\n")}\n\n${ts}`
-  }
-
-  // Group by severity tier. Keyed by tier, not the raw word, so a value the
-  // order below doesn't list (e.g. "MODERATE") lands in its tier instead of
-  // silently dropping out of the message.
-  const groups = new Map<string, string[]>()
-  for (const a of alerts) {
-    const sev = severityKey(a)
-    if (!groups.has(sev)) groups.set(sev, [])
-    groups.get(sev)!.push(a.externalId)
-  }
-
-  const severityLines = [...SEVERITY_ORDER, "UNKNOWN"]
-    .filter((s) => groups.has(s))
-    .map((s) => {
-      const ids = groups.get(s)!
-      return `${s} (${ids.length})  ${ids.join(", ")}`
-    })
-    .join("\n")
-
-  const emoji = triggerType === "detected" ? "🚨" : "⚠️"
-  const verb = triggerType === "detected"
-    ? `${alerts.length} new alert(s) detected${bySource}`
-    : `${alerts.length} alert(s) severity changed${bySource}`
-
-  return `${emoji} *${verb}* on *${assetName}*\n\n${severityLines}\n\n${ts}`
+  const headline =
+    triggerType === "reopened" ? `🔁 *${alerts.length} alert(s) reopened${bySource}*`
+    : triggerType === "fix_available" ? `🩹 *${alerts.length} alert(s) now have a fix${bySource}*`
+    : triggerType === "kev_added" ? `🔴 *${alerts.length} alert(s) added to CISA KEV${bySource}*`
+    : triggerType === "detected" ? `🚨 *${alerts.length} new alert(s) detected${bySource}*`
+    : `⚠️ *${alerts.length} alert(s) severity changed${bySource}*`
+  return `${headline} on *${assetName}*\n${tagsLine}\n${body}\n\n${ts}`
 }
 
 export async function testSlackWebhook(url: string): Promise<void> {

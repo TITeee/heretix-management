@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const settings: { key: string; value: string }[] = []
+const tagNames: string[] = []
 vi.mock("@/lib/db", () => ({
-  prisma: { setting: { findMany: vi.fn(async () => settings) } },
+  prisma: {
+    setting: { findMany: vi.fn(async () => settings) },
+    tag: { findMany: vi.fn(async () => tagNames.map((name) => ({ name }))) },
+  },
 }))
 
 import { notifySlackIfNeeded, type AlertSummary } from "./slack"
@@ -11,6 +15,7 @@ const fetchMock = vi.fn()
 
 beforeEach(() => {
   settings.length = 0
+  tagNames.length = 0
   settings.push(
     { key: "SLACK_ENABLED", value: "true" },
     { key: "SLACK_WEBHOOK_URL", value: "https://hooks.slack.test/x" },
@@ -106,6 +111,52 @@ describe("Slack notice counted by source package (SLACK_COUNT_UNIT)", () => {
     await notifySlackIfNeeded({ assetName: "rhel-01", assetTagIds: [], triggerType: "detected", alerts: binaries.map((b) => kernel(b)) })
     const text = sentText()
     expect(text).toContain("1 new alert(s) detected (by source package)")
-    expect(text).toContain("HIGH (1)  CVE-2026-7000")
+    expect(text).toContain("🟠 HIGH 1")
+    expect(text).toContain("🟠 CVE-2026-7000  kernel 5.14.0-611.el9 (3 packages)  HIGH")
+  })
+})
+
+describe("Slack notice: shared summary format", () => {
+  const detected = (alerts: AlertSummary[], tags: string[] = []) => {
+    tagNames.push(...tags)
+    return notifySlackIfNeeded({ assetName: "web-01", assetTagIds: tags.map((t) => `id-${t}`), triggerType: "detected", alerts })
+  }
+
+  it("counts per severity, lists the ten most severe, and sums up the packages", async () => {
+    const many = [
+      ...Array.from({ length: 12 }, (_, i) => alert({ externalId: `CVE-2026-${2000 + i}`, packageName: "glibc", severity: "MEDIUM", cvssScore: 5, note: undefined })),
+      alert({ externalId: "CVE-2026-9001", severity: "CRITICAL", cvssScore: 9.8, note: undefined }),
+    ]
+    await detected(many)
+    const text = sentText()
+    expect(text).toContain("🔴 CRITICAL 1  |  🟡 MEDIUM 12")
+    expect(text.indexOf("CVE-2026-9001")).toBeLessThan(text.indexOf("CVE-2026-2000"))
+    expect(text).toContain("…and 3 more")
+    expect(text).toContain("Most affected packages\nglibc (12), openssl (1)")
+  })
+
+  it("puts a KEV entry first among equal scores and marks it", async () => {
+    await detected([
+      alert({ externalId: "CVE-2026-0002", note: undefined }),
+      alert({ externalId: "CVE-2026-0003", isKev: true, note: undefined }),
+    ])
+    const text = sentText()
+    expect(text.indexOf("CVE-2026-0003")).toBeLessThan(text.indexOf("CVE-2026-0002"))
+    expect(text).toContain("CVE-2026-0003  openssl 3.0.2  HIGH  🔥 KEV")
+    expect(text).not.toContain("CVE-2026-0002  openssl 3.0.2  HIGH  🔥")
+  })
+
+  it("names the asset's tags, five at most, and leaves the line out without any", async () => {
+    await detected([alert()], ["a", "b", "c", "d", "e", "f", "g"])
+    expect(sentText()).toContain("Tags: a, b, c, d, e (+2)")
+    fetchMock.mockClear()
+    tagNames.length = 0
+    await detected([alert()])
+    expect(sentText()).not.toContain("Tags:")
+  })
+
+  it("skips the package summary when there is one package", async () => {
+    await detected([alert({ note: undefined }), alert({ externalId: "CVE-2026-0009", note: undefined })])
+    expect(sentText()).not.toContain("Most affected packages")
   })
 })
