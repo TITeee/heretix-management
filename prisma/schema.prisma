@@ -247,12 +247,16 @@ model Alert {
   @@index([isKev])
   @@index([epssScore])
   @@index([dueDate])
-  @@index([findingKey])
-  // status is filtered on in nearly every alert query (dashboard cards, tag
-  // detail counts, per-asset severity summaries) but wasn't indexed on its
-  // own — only reachable via the composite unique index above, which needs
-  // assetId as the leading column to help.
-  @@index([status])
+  @@index([detectedAt])
+  @@index([resolvedAt])
+  // The dashboard and the per-asset summaries count alerts by these columns. With every
+  // one of them in the index, PostgreSQL counts from the index alone (an index-only scan)
+  // instead of reading the table, whose rows are many times wider. status leads, as it is
+  // filtered on in nearly every alert query.
+  @@index([status, severityTier, isKev, dueDate, detectedAt, resolvedAt, resolveReason, assetId, packageName, cvssScore], map: "Alert_counts_idx")
+  // The same for counting by source package: in findingKey order, the alerts of a finding
+  // are grouped as the index is read, with nothing to sort.
+  @@index([findingKey, status, severityTier, isKev, dueDate, detectedAt, resolvedAt, resolveReason, assetId, sourcePackage, packageName], map: "Alert_findingKey_counts_idx")
 }
 
 model AlertEvent {

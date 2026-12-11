@@ -19,9 +19,9 @@ import { CriticalPackagesCard } from "@/components/dashboard/critical-packages-c
 import { ProductionAssetsCard } from "@/components/dashboard/production-assets-card"
 import { DashboardTabs, DASHBOARD_TABS } from "@/components/dashboard/dashboard-tabs"
 import { SlaSeverityChart, type SlaSeverityBarData } from "@/components/dashboard/sla-severity-chart"
-import { getAlertSeverityTier, type SeverityCounts } from "@/lib/severity"
+import { emptySeverityCounts, getAlertSeverityTier, type SeverityCounts } from "@/lib/severity"
 import { ScanHealthNotice } from "@/components/dashboard/scan-health-notice"
-import { activeAlertsByAsset, activeKevByAsset, activeSeverityCountsFor, activeSeverityForAssets, activeSlaCounts, alertTotals, mttrByTier, statusBreakdown as getStatusBreakdown, topPackages, weeklyCounts } from "@/lib/dashboard-data"
+import { activeAlertsByAsset, activeKevByAsset, activeSeverityForAssets, dashboardSummary, topPackages } from "@/lib/dashboard-data"
 import { readCountUnit } from "@/lib/count-unit-server"
 import { countUnitNote, type CountUnit } from "@/lib/count-unit"
 import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
@@ -77,31 +77,23 @@ async function getDashboardData(unit: CountUnit) {
 
   const [
     totalAssets,
-    totals,
+    summary,
     recentAlertRows,
-    openedPerWeek,
     activeByAsset,
     topPkgGroups,
     kevAlertRows,
-    internetFacingSeverity,
-    missionCriticalSeverity,
     totalPackages,
     allTags,
-    slaSeverityData,
-    resolvedPerWeek,
-    statusGroups,
-    mttrData,
   ] = await Promise.all([
     prisma.asset.count(),
-    alertTotals(unit),
+    // Totals, statuses, SLA, the weekly trends and the time to resolve, in one pass
+    dashboardSummary(unit, starts),
     prisma.alert.findMany({
       take: unit === "binary" ? 10 : LIST_FETCH,
       orderBy: { detectedAt: "desc" },
       include: { asset: { select: { id: true, name: true, hostname: true } } },
     }),
-    // A3 trend
-    weeklyCounts("detectedAt", starts, unit),
-    // B1 top assets, and the tiers of every open alert
+    // B1 top assets, the tiers of every open alert, and every asset's (for the tag cards)
     activeAlertsByAsset(10, unit),
     // B2 top packages (source packages when counting by source)
     topPackages(unit),
@@ -113,10 +105,6 @@ async function getDashboardData(unit: CountUnit) {
       orderBy: [{ detectedAt: "desc" }, { cvssScore: "desc" }],
       take: unit === "binary" ? 10 : LIST_FETCH,
     }),
-    // C1 Internet Facing tag severity
-    activeSeverityCountsFor(unit, internetFacingIds),
-    // C2 Mission Critical tag severity
-    activeSeverityCountsFor(unit, missionCriticalIds),
     // stats
     prisma.package.count(),
     // All tags for Tags tab (default tags first, then alphabetical)
@@ -124,23 +112,29 @@ async function getDashboardData(unit: CountUnit) {
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
       select: { id: true, name: true, type: true, color: true, isDefault: true },
     }),
-    // SLA status for open/in_progress alerts
-    activeSlaCounts(new Date(), unit),
-    // Resolved-alerts trend (for the New vs Resolved chart)
-    weeklyCounts("resolvedAt", starts, unit),
-    // Status breakdown across every alert, regardless of status
-    getStatusBreakdown(unit),
-    // MTTR: resolved alerts with a resolution timestamp
-    mttrByTier(unit),
   ])
-  const { total: totalAlerts, open: openAlerts, kev: kevCount } = totals
+  const { total: totalAlerts, open: openAlerts, kev: kevCount } = summary.totals
+  // C1 / C2: the Internet Facing and Mission Critical tiers, summed from the per-asset counts
+  // (an alert, or a finding, belongs to one asset).
+  const severityOf = (assetIds: string[]): SeverityCounts => {
+    const sum = emptySeverityCounts()
+    for (const id of assetIds) {
+      const c = activeByAsset.byAsset.get(id)
+      if (c) for (const t of Object.keys(sum) as (keyof SeverityCounts)[]) sum[t] += c[t]
+    }
+    return sum
+  }
+  const internetFacingSeverity = severityOf(internetFacingIds)
+  const missionCriticalSeverity = severityOf(missionCriticalIds)
+  const slaSeverityData = summary.sla
+  const mttrData = summary.mttr
   const recentAlerts = onePerFinding(recentAlertRows, unit, 10)
   const kevAlerts = onePerFinding(kevAlertRows, unit, 10)
 
   const trendData: AlertsTrendData[] = starts.map((s, i) => ({
     week: s.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-    opened: openedPerWeek[i],
-    resolved: resolvedPerWeek[i],
+    opened: summary.openedPerWeek[i],
+    resolved: summary.resolvedPerWeek[i],
   }))
   const topAssetsData: AssetBarData[] = activeByAsset.topAssets
   const topPackagesData = topPkgGroups
@@ -148,7 +142,7 @@ async function getDashboardData(unit: CountUnit) {
   // and so does the Critical stat card: the same tier, from the same alerts.
   const overallSeverity = activeByAsset.overall
   const criticalAlerts = overallSeverity.critical
-  const statusBreakdown = statusGroups
+  const statusBreakdown = summary.statusBreakdown
 
   // ── Tags tab: fetch all asset/package relationships for every tag ─────────
   const assetTagIds = allTags.filter((t) => t.type === "asset").map((t) => t.id)
@@ -184,7 +178,7 @@ async function getDashboardData(unit: CountUnit) {
   const activeStatus = ["open", "in_progress"]
 
   const [
-    assetMaxCvss, assetSevAll, assetSev24h, assetKevMap,
+    assetMaxCvss, assetSev24h, assetKevMap,
     pkgInstalls,
     pkgMaxCvss, pkgSevAll, pkgSev24h, pkgKev,
   ] = await Promise.all([
@@ -192,7 +186,6 @@ async function getDashboardData(unit: CountUnit) {
       by: ["assetId"], _max: { cvssScore: true },
       where: { assetId: { in: allTaggedAssetIds }, status: { in: activeStatus } },
     }),
-    activeSeverityForAssets(unit, allTaggedAssetIds),
     activeSeverityForAssets(unit, allTaggedAssetIds, since24h),
     activeKevByAsset(unit, allTaggedAssetIds),
     // Every install of a tagged package, to list the versions and the assets each is on.
@@ -245,7 +238,7 @@ async function getDashboardData(unit: CountUnit) {
       .map((a) => ({
         id: a.id, name: a.name, hostname: a.hostname, assetType: a.assetType,
         maxCvss: assetMaxCvssMap.get(a.id) ?? null,
-        severityAll: tagCounts(assetSevAll.get(a.id)),
+        severityAll: tagCounts(activeByAsset.byAsset.get(a.id)),
         severity24h: tagCounts(assetSev24h.get(a.id)),
         kevCount: assetKevMap.get(a.id) ?? 0,
       }))

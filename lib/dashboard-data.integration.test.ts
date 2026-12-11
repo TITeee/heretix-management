@@ -1,11 +1,22 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
-import { activeAlertsByAsset, activeKevByAsset, activeSeverityByAsset, activeSeverityCounts, activeSeverityCountsFor, activeSeverityForAssets, activeSlaCounts, alertTotals, mttrByTier, statusBreakdown, topPackages, weeklyCounts } from "@/lib/dashboard-data"
+import { activeAlertsByAsset, activeKevByAsset, activeSeverityByAsset, activeSeverityForAssets, dashboardSummary, topPackages } from "@/lib/dashboard-data"
+import type { CountUnit } from "@/lib/count-unit"
 import { flows } from "@/lib/reports/history"
 import { RESOLVE_REASONS } from "@/lib/scan-resolve"
 
 const DAY = 24 * 60 * 60 * 1000
+
+// The parts of dashboardSummary, each as the dashboard reads it.
+const alertTotals = async (unit: CountUnit) => (await dashboardSummary(unit, [])).totals
+const statusBreakdown = async (unit: CountUnit) => (await dashboardSummary(unit, [])).statusBreakdown
+const activeSlaCounts = async (at: Date, unit: CountUnit = "binary") => (await dashboardSummary(unit, [], at)).sla
+const mttrByTier = async (unit: CountUnit = "binary") => (await dashboardSummary(unit, [])).mttr
+const weeklyCounts = async (field: "detectedAt" | "resolvedAt", starts: Date[], unit: CountUnit = "binary") => {
+  const s = await dashboardSummary(unit, starts)
+  return field === "detectedAt" ? s.openedPerWeek : s.resolvedPerWeek
+}
 const now = new Date("2026-11-11T12:00:00Z") // a Wednesday
 
 let n = 0
@@ -31,9 +42,9 @@ describe("dashboard counts from the database", () => {
     await alert(a1, { severity: null, cvssScore: 7.5, status: "open" })         // high by score
     await alert(a2, { severity: null, cvssScore: null, status: "open" })        // n/a
     await alert(a2, { severity: "LOW", status: "resolved" })                    // not open: not counted
-    expect(await activeSeverityCounts()).toEqual({ critical: 1, high: 1, medium: 1, low: 0, na: 1 })
-    expect(await activeSeverityCounts({ asset: { assetTags: { some: { tag: { name: "Internet Facing" } } } } }))
-      .toEqual({ critical: 1, high: 1, medium: 1, low: 0, na: 0 })
+    const { overall, byAsset } = await activeAlertsByAsset()
+    expect(overall).toEqual({ critical: 1, high: 1, medium: 1, low: 0, na: 1 })
+    expect(byAsset.get(a1)).toEqual({ critical: 1, high: 1, medium: 1, low: 0, na: 0 })
   })
 
   it("ranks assets by their open alerts, named by hostname when they have no name", async () => {
@@ -151,8 +162,7 @@ describe("dashboard counts by source package (findings)", () => {
 
     expect(await alertTotals("binary")).toEqual({ total: 8, open: 7, kev: 2 })
     expect(await alertTotals("source")).toEqual({ total: 4, open: 3, kev: 1 })
-    expect(await activeSeverityCountsFor("source")).toEqual({ critical: 0, high: 2, medium: 0, low: 1, na: 0 })
-    expect(await activeSeverityCountsFor("source", [a2])).toEqual({ critical: 0, high: 1, medium: 0, low: 0, na: 0 })
+    expect((await activeSeverityByAsset("source")).get(a2)).toEqual({ critical: 0, high: 1, medium: 0, low: 0, na: 0 })
     expect((await activeSeverityByAsset("source")).get(a1)).toEqual({ critical: 0, high: 1, medium: 0, low: 1, na: 0 })
     expect(await topPackages("source")).toEqual([{ name: "kernel", count: 3 }])
     expect((await activeKevByAsset("source", [a1, a2])).get(a1)).toBe(1)

@@ -46,17 +46,6 @@ function activeFindings(filter: FindingFilter = {}): Prisma.Sql {
     GROUP BY a."findingKey" ${since}`
 }
 
-/** Every finding, whatever its status, one row each. */
-const ALL_FINDINGS = Prisma.sql`
-  SELECT a."findingKey" AS k, min(${TIER_RANK}) AS rank,
-         min(CASE a.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'ignored' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END) AS "statusRank",
-         min(a."detectedAt") AS detected, max(a."resolvedAt") AS resolved, bool_and(a.status = 'resolved') AS "allResolved",
-         bool_or(a.status = 'resolved' AND (a."resolveReason" IS NULL OR a."resolveReason" <> ALL(${NOT_A_FIX_REASONS}))) AS remediated
-  FROM "Alert" a
-  GROUP BY a."findingKey"`
-
-const STATUS_BY_RANK = ["open", "in_progress", "ignored", "resolved"]
-
 async function findingSeverityCounts(filter: FindingFilter = {}): Promise<SeverityCounts> {
   const rows = await prisma.$queryRaw<{ rank: number; n: bigint }[]>`
     SELECT rank, count(*) AS n FROM (${activeFindings(filter)}) f GROUP BY rank`
@@ -77,42 +66,14 @@ async function findingSeverityByAsset(filter: FindingFilter = {}): Promise<Map<s
   return byAsset
 }
 
-/** The headline counts: every alert (or finding), the open ones, and the active KEV ones. */
-export async function alertTotals(unit: CountUnit): Promise<{ total: number; open: number; kev: number }> {
-  if (unit === "binary") {
-    const [total, open, kev] = await Promise.all([
-      prisma.alert.count(),
-      prisma.alert.count({ where: { status: "open" } }),
-      prisma.alert.count({ where: { isKev: true, ...ACTIVE } }),
-    ])
-    return { total, open, kev }
-  }
-  const [[all], [active]] = await Promise.all([
-    prisma.$queryRaw<{ total: bigint }[]>`SELECT count(DISTINCT "findingKey") AS total FROM "Alert"`,
-    prisma.$queryRaw<{ open: bigint; kev: bigint }[]>`
-      SELECT count(*) FILTER (WHERE "anyOpen") AS open, count(*) FILTER (WHERE kev) AS kev FROM (${activeFindings()}) f`,
-  ])
-  return { total: Number(all.total), open: Number(active.open), kev: Number(active.kev) }
-}
-
-/** Every alert (or finding) per status; a finding takes its most active member's status. */
-export async function statusBreakdown(unit: CountUnit): Promise<{ status: string; count: number }[]> {
-  if (unit === "binary") {
-    const groups = await prisma.alert.groupBy({ by: ["status"], _count: { id: true } })
-    return groups.map((g) => ({ status: g.status, count: (g._count as { id: number }).id }))
-  }
-  const rows = await prisma.$queryRaw<{ statusRank: number; n: bigint }[]>`
-    SELECT "statusRank", count(*) AS n FROM (${ALL_FINDINGS}) f GROUP BY "statusRank"`
-  return rows.filter((r) => STATUS_BY_RANK[r.statusRank]).map((r) => ({ status: STATUS_BY_RANK[r.statusRank], count: Number(r.n) }))
-}
-
 /** The packages with the most active alerts: binary packages, or source packages by finding. */
 export async function topPackages(unit: CountUnit, top = 10): Promise<{ name: string; count: number }[]> {
   if (unit === "binary") {
+    // count(*), not count(id): id is not in Alert_counts_idx, and counting it would read the table.
     const groups = await prisma.alert.groupBy({
-      by: ["packageName"], _count: { id: true }, where: ACTIVE, orderBy: { _count: { id: "desc" } }, take: top,
+      by: ["packageName"], _count: { _all: true }, where: ACTIVE, orderBy: { _count: { packageName: "desc" } }, take: top,
     })
-    return groups.map((g) => ({ name: g.packageName, count: g._count.id }))
+    return groups.map((g) => ({ name: g.packageName, count: g._count._all }))
   }
   const rows = await prisma.$queryRaw<{ source: string; n: bigint }[]>`
     SELECT source, count(*) AS n FROM (${activeFindings()}) f GROUP BY source ORDER BY n DESC, source LIMIT ${top}`
@@ -122,8 +83,8 @@ export async function topPackages(unit: CountUnit, top = 10): Promise<{ name: st
 /** Active KEV alerts (or findings) per asset. */
 export async function activeKevByAsset(unit: CountUnit, assetIds: string[]): Promise<Map<string, number>> {
   if (unit === "binary") {
-    const groups = await prisma.alert.groupBy({ by: ["assetId"], _count: { id: true }, where: { assetId: { in: assetIds }, ...ACTIVE, isKev: true } })
-    return new Map(groups.map((g) => [g.assetId, (g._count as { id: number }).id]))
+    const groups = await prisma.alert.groupBy({ by: ["assetId"], _count: { _all: true }, where: { assetId: { in: assetIds }, ...ACTIVE, isKev: true } })
+    return new Map(groups.map((g) => [g.assetId, g._count._all]))
   }
   const rows = await prisma.$queryRaw<{ assetId: string; n: bigint }[]>`
     SELECT "assetId", count(*) AS n FROM (${activeFindings({ assetIds })}) f WHERE kev GROUP BY "assetId"`
@@ -146,20 +107,6 @@ export async function activeSeverityForAssets(unit: CountUnit, assetIds: string[
   return byAsset
 }
 
-/** Open and in-progress alerts (or findings) per severity tier, on the given assets or all. */
-export async function activeSeverityCountsFor(unit: CountUnit, assetIds?: string[]): Promise<SeverityCounts> {
-  if (unit === "source") return findingSeverityCounts({ assetIds })
-  return activeSeverityCounts(assetIds ? { assetId: { in: assetIds } } : {})
-}
-
-/** Open and in-progress alerts per severity tier, among those `where` selects. */
-export async function activeSeverityCounts(where: Prisma.AlertWhereInput = {}): Promise<SeverityCounts> {
-  const groups = await prisma.alert.groupBy({ by: ["severityTier"], where: { AND: [ACTIVE, where] }, _count: { _all: true } })
-  const counts = emptySeverityCounts()
-  for (const g of groups) counts[asTier(g.severityTier)] += g._count._all
-  return counts
-}
-
 /** Open alerts (or findings) per asset and tier, for every asset that has any. */
 export async function activeSeverityByAsset(unit: CountUnit = "binary"): Promise<Map<string, SeverityCounts>> {
   if (unit === "source") return findingSeverityByAsset()
@@ -176,10 +123,10 @@ export async function activeSeverityByAsset(unit: CountUnit = "binary"): Promise
 export type AssetSeverityRow = SeverityCounts & { name: string }
 
 /**
- * Open alerts per asset and tier: the ten assets with the most, and the tiers over all
- * assets (the same alerts, so the Critical card and the chart agree).
+ * Open alerts per asset and tier: the ten assets with the most, the tiers over all assets
+ * (the same alerts, so the Critical card and the chart agree), and every asset's counts.
  */
-export async function activeAlertsByAsset(top = 10, unit: CountUnit = "binary"): Promise<{ topAssets: AssetSeverityRow[]; overall: SeverityCounts }> {
+export async function activeAlertsByAsset(top = 10, unit: CountUnit = "binary"): Promise<{ topAssets: AssetSeverityRow[]; overall: SeverityCounts; byAsset: Map<string, SeverityCounts> }> {
   const byAsset = await activeSeverityByAsset(unit)
   const overall = emptySeverityCounts()
   for (const counts of byAsset.values()) for (const t of TIERS) overall[t] += counts[t]
@@ -187,98 +134,130 @@ export async function activeAlertsByAsset(top = 10, unit: CountUnit = "binary"):
   const ranked = [...byAsset].sort((a, b) => total(b[1]) - total(a[1])).slice(0, top)
   const assets = await prisma.asset.findMany({ where: { id: { in: ranked.map(([id]) => id) } }, select: { id: true, name: true, hostname: true } })
   const label = new Map(assets.map((a) => [a.id, a.name || a.hostname]))
-  return { topAssets: ranked.map(([id, c]) => ({ name: label.get(id) ?? "", ...c })), overall }
-}
-
-/**
- * How many alerts have `field` in each week that starts on one of `starts` (local Mondays).
- * Resolved counts only what was remediated: not an alert the scan closed for another reason
- * (NOT_A_FIX_REASONS).
- */
-export async function weeklyCounts(field: "detectedAt" | "resolvedAt", starts: Date[], unit: CountUnit = "binary"): Promise<number[]> {
-  const weeks = starts.map((start, i) => {
-    const end = new Date(start)
-    end.setDate(end.getDate() + 7)
-    return { start, upTo: starts[i + 1] ?? end }
-  })
-  if (unit === "source") {
-    // A finding is detected with its first member and resolved with its last; every week in
-    // one pass over the findings, which takes as long as one week's count would.
-    const at = field === "detectedAt" ? Prisma.sql`f.detected` : Prisma.sql`f.resolved`
-    const resolvedOnly = field === "resolvedAt" ? Prisma.sql`AND f."allResolved" AND f.remediated` : Prisma.empty
-    const rows = await prisma.$queryRaw<{ i: bigint; n: bigint }[]>`
-      SELECT w.i, count(f.k) AS n
-      FROM unnest(${weeks.map((w) => w.start)}::timestamp[], ${weeks.map((w) => w.upTo)}::timestamp[]) WITH ORDINALITY AS w(start, "upTo", i)
-      LEFT JOIN (${ALL_FINDINGS}) f ON ${at} >= w.start AND ${at} < w."upTo" ${resolvedOnly}
-      GROUP BY w.i`
-    const byWeek = new Map(rows.map((r) => [Number(r.i), Number(r.n)]))
-    return weeks.map((_, i) => byWeek.get(i + 1) ?? 0)
-  }
-  return Promise.all(weeks.map(({ start, upTo }) =>
-    prisma.alert.count({
-      where: {
-        [field]: { gte: start, lt: upTo },
-        ...(field === "resolvedAt" && { OR: [{ resolveReason: null }, { resolveReason: { notIn: NOT_A_FIX_REASONS } }] }),
-      },
-    })))
+  return { topAssets: ranked.map(([id, c]) => ({ name: label.get(id) ?? "", ...c })), overall, byAsset }
 }
 
 export type SlaStatusLabel = "Overdue" | "Urgent" | "Warning" | "OK" | "Unscored"
-
-/** Open alerts per SLA status (lib/sla.ts getSlaStatus) and tier, at `now`. */
-export async function activeSlaCounts(now: Date = new Date(), unit: CountUnit = "binary"): Promise<(SeverityCounts & { status: SlaStatusLabel })[]> {
-  const hour24 = new Date(now.getTime() + 24 * 60 * 60 * 1000)
-  const day7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-  if (unit === "source") {
-    // A finding is due when its first member is.
-    const rows = await prisma.$queryRaw<{ status: SlaStatusLabel; rank: number; n: bigint }[]>`
-      SELECT CASE WHEN due IS NULL THEN 'Unscored' WHEN due < ${now} THEN 'Overdue' WHEN due < ${hour24} THEN 'Urgent'
-                  WHEN due < ${day7} THEN 'Warning' ELSE 'OK' END AS status, rank, count(*) AS n
-      FROM (${activeFindings()}) f GROUP BY 1, 2`
-    const labels: SlaStatusLabel[] = ["Overdue", "Urgent", "Warning", "OK", "Unscored"]
-    return labels.map((status) => {
-      const counts = emptySeverityCounts()
-      for (const r of rows) if (r.status === status) counts[RANK_TIER[r.rank] ?? "na"] += Number(r.n)
-      return { status, ...counts }
-    })
-  }
-  const ranges: [SlaStatusLabel, Prisma.AlertWhereInput][] = [
-    ["Overdue", { dueDate: { lt: now } }],
-    ["Urgent", { dueDate: { gte: now, lt: hour24 } }],
-    ["Warning", { dueDate: { gte: hour24, lt: day7 } }],
-    ["OK", { dueDate: { gte: day7 } }],
-    ["Unscored", { dueDate: null }],
-  ]
-  return Promise.all(ranges.map(async ([status, where]) => ({ status, ...(await activeSeverityCounts(where)) })))
-}
+const SLA_LABELS: SlaStatusLabel[] = ["Overdue", "Urgent", "Warning", "OK", "Unscored"]
 
 export type MttrTierLabel = "Critical" | "High" | "Medium" | "Low" | "N/A"
 const MTTR_LABEL: Record<SeverityTier, MttrTierLabel> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "N/A" }
 
-/** Remediated alerts per tier (NOT_A_FIX_REASONS are left out), with the average days from detection to resolution. */
-export async function mttrByTier(unit: CountUnit = "binary"): Promise<{ tier: MttrTierLabel; avgDays: number; count: number }[]> {
-  const rows = unit === "source"
-    ? (await prisma.$queryRaw<{ rank: number; count: bigint; avgDays: number | null }[]>`
-        SELECT rank, count(*) AS count, avg(EXTRACT(EPOCH FROM (resolved - detected)) / 86400.0)::float8 AS "avgDays"
-        FROM (${ALL_FINDINGS}) f
-        WHERE "allResolved" AND remediated AND resolved IS NOT NULL
-        GROUP BY rank`).map((r) => ({ tier: RANK_TIER[r.rank] ?? "na", count: r.count, avgDays: r.avgDays }))
-    : await prisma.$queryRaw<{ tier: string | null; count: bigint; avgDays: number | null }[]>`
-    SELECT "severityTier" AS tier, count(*) AS count,
-           avg(EXTRACT(EPOCH FROM ("resolvedAt" - "detectedAt")) / 86400.0)::float8 AS "avgDays"
-    FROM "Alert"
-    WHERE status = 'resolved' AND "resolvedAt" IS NOT NULL
-      AND ("resolveReason" IS NULL OR "resolveReason" <> ALL(${NOT_A_FIX_REASONS}))
-    GROUP BY "severityTier"`
-  const byTier = new Map<SeverityTier, { count: number; sum: number }>()
+const STATUS_ORDER = ["open", "in_progress", "ignored", "resolved"]
+
+export type DashboardSummary = {
+  /** Every alert (or finding), the open ones, and the active KEV ones. */
+  totals: { total: number; open: number; kev: number }
+  /** Every alert (or finding) per status; a finding takes its most active member's status. */
+  statusBreakdown: { status: string; count: number }[]
+  /** Active alerts per SLA status (lib/sla.ts getSlaStatus) and tier, at `now`. A finding is due when its first active member is. */
+  sla: (SeverityCounts & { status: SlaStatusLabel })[]
+  /** Detected in each week that starts on one of `starts`, whatever their status now. */
+  openedPerWeek: number[]
+  /** Remediated in each of those weeks: not closed by a scan for a reason in NOT_A_FIX_REASONS. */
+  resolvedPerWeek: number[]
+  /** Remediated alerts per tier, with the average days from detection to resolution. */
+  mttr: { tier: MttrTierLabel; avgDays: number; count: number }[]
+}
+
+// One group of the summary: the alerts (or findings) that share every value below.
+type SummaryRow = {
+  status: string | null
+  rank: number
+  activeRank: number | null
+  open: boolean
+  kev: boolean
+  sla: number | null
+  dw: number
+  rw: number | null
+  n: bigint
+  mttrN: bigint
+  mttrDays: number | null
+}
+
+/**
+ * The dashboard's counts in one pass over the alerts: totals, statuses, SLA, weekly trends
+ * and time to resolve. Each used to be its own query (about 25 in all), each reading the whole
+ * table; one GROUP BY over the columns they need gives all of them, from Alert_counts_idx
+ * (or, by source package, Alert_findingKey_counts_idx) alone.
+ *
+ * Weeks start on `starts`; the last ends seven days after it. SLA buckets are
+ * getSlaStatus's: Overdue before `now`, Urgent within 24 hours, Warning within 7 days.
+ */
+export async function dashboardSummary(unit: CountUnit, starts: Date[], now: Date = new Date()): Promise<DashboardSummary> {
+  const hour24 = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+  const day7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+  const bounds = starts.length > 0 ? [...starts, new Date(starts[starts.length - 1].getTime() + 7 * 24 * 60 * 60 * 1000)] : []
+  // width_bucket: 1 for the first week, starts.length for the last, 0 before, more after.
+  const week = (at: Prisma.Sql) => Prisma.sql`width_bucket(${at}, ${bounds}::timestamp[])`
+  const slaBucket = (due: Prisma.Sql) => Prisma.sql`CASE WHEN ${due} IS NULL THEN 4 WHEN ${due} < ${now} THEN 0 WHEN ${due} < ${hour24} THEN 1 WHEN ${due} < ${day7} THEN 2 ELSE 3 END`
+  const fix = Prisma.sql`(a."resolveReason" IS NULL OR a."resolveReason" <> ALL(${NOT_A_FIX_REASONS}))`
+  const active = Prisma.sql`a.status IN ('open', 'in_progress')`
+
+  const rows = unit === "binary"
+    ? await prisma.$queryRaw<SummaryRow[]>`
+        SELECT a.status, ${TIER_RANK} AS rank, ${TIER_RANK} AS "activeRank", a.status = 'open' AS open,
+               (a."isKev" AND ${active}) AS kev,
+               CASE WHEN ${active} THEN ${slaBucket(Prisma.sql`a."dueDate"`)} END AS sla,
+               ${week(Prisma.sql`a."detectedAt"`)} AS dw,
+               CASE WHEN ${fix} THEN ${week(Prisma.sql`a."resolvedAt"`)} END AS rw,
+               count(*) AS n,
+               count(*) FILTER (WHERE a.status = 'resolved' AND a."resolvedAt" IS NOT NULL AND ${fix}) AS "mttrN",
+               (sum(EXTRACT(EPOCH FROM (a."resolvedAt" - a."detectedAt"))) FILTER (WHERE a.status = 'resolved' AND a."resolvedAt" IS NOT NULL AND ${fix}) / 86400.0)::float8 AS "mttrDays"
+        FROM "Alert" a
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`
+    : await prisma.$queryRaw<SummaryRow[]>`
+        WITH f AS (
+          SELECT (ARRAY['open', 'in_progress', 'ignored', 'resolved'])[min(CASE a.status WHEN 'open' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'ignored' THEN 3 WHEN 'resolved' THEN 4 ELSE 5 END)] AS status,
+                 min(${TIER_RANK}) AS rank, min(${TIER_RANK}) FILTER (WHERE ${active}) AS "activeRank",
+                 bool_or(${active}) AS active, bool_or(a.status = 'open') AS open, bool_or(a."isKev" AND ${active}) AS kev,
+                 min(a."dueDate") FILTER (WHERE ${active}) AS due,
+                 min(a."detectedAt") AS detected, max(a."resolvedAt") AS resolved,
+                 bool_and(a.status = 'resolved') AND bool_or(a.status = 'resolved' AND ${fix}) AS remediated
+          FROM "Alert" a
+          GROUP BY a."findingKey")
+        SELECT status, rank, "activeRank", open, kev,
+               CASE WHEN active THEN ${slaBucket(Prisma.sql`due`)} END AS sla,
+               ${week(Prisma.sql`detected`)} AS dw,
+               CASE WHEN remediated THEN ${week(Prisma.sql`resolved`)} END AS rw,
+               count(*) AS n,
+               count(*) FILTER (WHERE remediated AND resolved IS NOT NULL) AS "mttrN",
+               (sum(EXTRACT(EPOCH FROM (resolved - detected))) FILTER (WHERE remediated AND resolved IS NOT NULL) / 86400.0)::float8 AS "mttrDays"
+        FROM f
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`
+
+  const totals = { total: 0, open: 0, kev: 0 }
+  const byStatus = new Map<string, number>()
+  const sla = SLA_LABELS.map(() => emptySeverityCounts())
+  const openedPerWeek = starts.map(() => 0)
+  const resolvedPerWeek = starts.map(() => 0)
+  const mttr = new Map<SeverityTier, { count: number; days: number }>()
   for (const r of rows) {
-    const t = asTier(r.tier)
-    const prev = byTier.get(t) ?? { count: 0, sum: 0 }
-    const n = Number(r.count)
-    byTier.set(t, { count: prev.count + n, sum: prev.sum + (r.avgDays ?? 0) * n })
+    const n = Number(r.n)
+    totals.total += n
+    if (r.open) totals.open += n
+    if (r.kev) totals.kev += n
+    if (r.status) byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + n)
+    if (r.sla != null) sla[r.sla][RANK_TIER[r.activeRank ?? 4] ?? "na"] += n
+    if (r.dw >= 1 && r.dw <= starts.length) openedPerWeek[r.dw - 1] += n
+    if (r.rw != null && r.rw >= 1 && r.rw <= starts.length) resolvedPerWeek[r.rw - 1] += n
+    const mttrN = Number(r.mttrN)
+    if (mttrN > 0) {
+      const tier = RANK_TIER[r.rank] ?? "na"
+      const prev = mttr.get(tier) ?? { count: 0, days: 0 }
+      mttr.set(tier, { count: prev.count + mttrN, days: prev.days + (r.mttrDays ?? 0) })
+    }
   }
-  return TIERS.map((t) => {
-    const v = byTier.get(t)
-    return { tier: MTTR_LABEL[t], avgDays: v && v.count > 0 ? v.sum / v.count : 0, count: v?.count ?? 0 }
-  })
+  const statuses = [...STATUS_ORDER.filter((s) => byStatus.has(s)), ...[...byStatus.keys()].filter((s) => !STATUS_ORDER.includes(s))]
+  return {
+    totals,
+    statusBreakdown: statuses.map((status) => ({ status, count: byStatus.get(status)! })),
+    sla: SLA_LABELS.map((status, i) => ({ status, ...sla[i] })),
+    openedPerWeek,
+    resolvedPerWeek,
+    mttr: TIERS.map((t) => {
+      const v = mttr.get(t)
+      return { tier: MTTR_LABEL[t], avgDays: v && v.count > 0 ? v.days / v.count : 0, count: v?.count ?? 0 }
+    }),
+  }
 }
