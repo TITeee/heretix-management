@@ -27,7 +27,7 @@ export function ScanButton({ assetId }: { assetId: string }) {
   }
 
   return (
-    <Button size="sm" onClick={handleScan} disabled={loading}>
+    <Button size="sm" onClick={handleScan} disabled={loading} title="Checks this asset against heretix-api and updates its alerts: new findings, resolved ones, and their severity, KEV, CVSS and fixed version.">
       <ScanLine className="mr-1 h-4 w-4" />
       {loading ? "Scanning..." : "Run Scan"}
     </Button>
