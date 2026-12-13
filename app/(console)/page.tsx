@@ -8,8 +8,7 @@ import Link from "next/link"
 import { AlertsTrend, type AlertsTrendData } from "@/components/dashboard/alerts-trend"
 import { TopAssetsChart, type AssetBarData } from "@/components/dashboard/top-assets-chart"
 import { TopPackagesChart } from "@/components/dashboard/top-packages-chart"
-import { KevHighlights } from "@/components/dashboard/kev-highlights"
-import { RecentAlertsClient } from "@/components/dashboard/recent-alerts-client"
+import { AlertList } from "@/components/dashboard/alert-list"
 import { TagSeverityDonut } from "@/components/dashboard/tag-severity-donut"
 import { groupAssetsByPackageVersion, packageVersionKey } from "@/lib/package-assets"
 import { SeverityDonut } from "@/components/dashboard/severity-donut"
@@ -562,25 +561,23 @@ export default async function DashboardPage({
         </CardContent>
       </Card>
 
-      {/* B3: KEV Highlights + Recent Alerts */}
+      {/* B3: KEV Alerts + Recent Alerts, one list layout */}
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">KEV Alerts (Known Exploited)</CardTitle>
+          <CardHeader>
+            <CardTitle className="text-base">KEV Alerts (Known Exploited)</CardTitle>
           </CardHeader>
           <CardContent>
-            <KevHighlights alerts={kevAlerts} total={kevCount} />
+            <AlertList alerts={kevAlerts} total={kevCount} emptyText="No KEV alerts found." viewAllHref="/alerts?kev=1" viewAllLabel="View all KEV alerts" />
           </CardContent>
         </Card>
-
-        {/* Recent Alerts */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Recent Alerts</CardTitle>
           </CardHeader>
-        <CardContent>
-          <RecentAlertsClient alerts={recentAlerts} />
-        </CardContent>
+          <CardContent>
+            <AlertList alerts={recentAlerts} total={totalAlerts} emptyText="No alerts yet." viewAllHref="/alerts" viewAllLabel="View all alerts" />
+          </CardContent>
         </Card>
       </div>
         </>}
