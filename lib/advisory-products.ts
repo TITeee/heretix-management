@@ -225,7 +225,8 @@ export const CITRIX_PRODUCTS = [
 // reads it from the registry and reports the same name.
 //
 // Also the .NET Framework per release and Windows Server (versioned by the highest file
-// version of its runtime) and Exchange Server (by its build). Only the releases in use on
+// version of its runtime), Exchange Server (by its build) and the SQL Server database engine
+// (by the build of an instance). Only the releases in use on
 // a supported server are listed, not every product heretix-api holds: the older 4.x
 // releases (4.6.2 to 4.7.2) exist only on Server 2016 and 2019.
 export const MICROSOFT_PRODUCTS = [
@@ -238,6 +239,7 @@ export const MICROSOFT_PRODUCTS = [
   "Windows Server 2016",
   "Windows Server 2016 (Server Core installation)",
   "Microsoft Exchange Server",
+  "Microsoft SQL Server",
   "Microsoft .NET Framework 4.8.1 on Windows Server 2025",
   "Microsoft .NET Framework 4.8.1 on Windows Server 2022",
   "Microsoft .NET Framework 4.8 on Windows Server 2022",
@@ -330,7 +332,8 @@ export function shortProductLabel(product: string): string {
  * the usual dotted release number: a Windows Server version is the full OS
  * build, whose last number each monthly update raises and which only some
  * tools show. For Microsoft it depends on the product: the .NET Framework is the
- * highest file version of its runtime, Exchange Server the build of ExSetup.exe.
+ * highest file version of its runtime, Exchange Server the build of ExSetup.exe, SQL Server
+ * the build of an instance.
  * null for the other vendors.
  */
 export function advisoryVersionHint(vendor: AdvisoryVendor, product?: string): { example: string; help: string } | null {
@@ -339,6 +342,12 @@ export function advisoryVersionHint(vendor: AdvisoryVendor, product?: string): {
       return {
         example: product.includes(" 3.5 ") ? "2.0.50727.9192" : "4.8.9366.0",
         help: "The highest file version of the runtime's DLLs (heretix-cli reports it): in %WINDIR%\\Microsoft.NET\\Framework64, v4.0.30319 for 4.x and v2.0.50727 for 3.5.",
+      }
+    }
+    if (product === "Microsoft SQL Server") {
+      return {
+        example: "16.0.4335.5",
+        help: "The full build of the instance (SELECT SERVERPROPERTY('ProductVersion') in SQL Server, or PatchLevel in the instance's Setup registry key). Its third number tells the security-only track (GDR) from the cumulative updates.",
       }
     }
     if (product === "Microsoft Exchange Server") {
