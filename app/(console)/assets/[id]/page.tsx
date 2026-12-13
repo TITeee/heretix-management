@@ -1,4 +1,4 @@
-import { parseNoData, splitNoData } from "@/lib/no-data"
+import { parseNoData, parseUnknownBuilds, splitNoData } from "@/lib/no-data"
 import { prisma } from "@/lib/db"
 import { notFound } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -174,6 +174,8 @@ export default async function AssetDetailPage({
 
   // Ecosystems the latest completed scan found heretix-api has no data for.
   const { notLoaded: noDataEcosystems, notSearchable } = splitNoData(parseNoData(asset.scanJobs.find((j) => j.status === "completed")?.noDataEcosystems))
+  // Builds the latest completed scan could not judge (heretix-api has no fix on record for their update).
+  const unknownBuilds = parseUnknownBuilds(asset.scanJobs.find((j) => j.status === "completed")?.unknownBuilds)
 
   const tags = asset.assetTags
     .map((at) => at.tag)
@@ -342,6 +344,25 @@ export default async function AssetDetailPage({
               <li key={n.ecosystem}>
                 <span className="font-mono">{n.ecosystem}</span>
                 <span className="ml-2 text-muted-foreground">{n.packages === 1 ? "1 package" : `${n.packages.toLocaleString()} packages`}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {unknownBuilds.length > 0 && (
+        <div className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/40">
+          <p className="font-medium text-amber-900 dark:text-amber-200">
+            {unknownBuilds.length === 1 ? "1 build" : `${unknownBuilds.length} builds`} could not be checked
+          </p>
+          <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+            heretix-api has no fix on record for the update these builds belong to (for example an Exchange cumulative update that is out of support),
+            so having no alerts for them does not mean they are safe. Their existing alerts are left open.
+          </p>
+          <ul className="mt-2 space-y-0.5 text-xs">
+            {unknownBuilds.map((b) => (
+              <li key={`${b.package}@${b.version}`}>
+                <span className="font-mono">{b.package} {b.version}</span>
               </li>
             ))}
           </ul>

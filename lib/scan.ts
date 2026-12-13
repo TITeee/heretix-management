@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
-import { batchSearch, searchByCPE, type VulnSearchResult } from "@/lib/heretix-api"
+import { batchSearch, searchByCPE, type UnknownBuild, type VulnSearchResult } from "@/lib/heretix-api"
 import { isUnsearchableEcosystem, mergeNoData, noDataList } from "@/lib/no-data"
 import { writeInSlices } from "@/lib/in-slices"
 import { scanQueue } from "@/lib/scan-queue"
@@ -555,6 +555,8 @@ async function scanAssetNow(
     // Ecosystems heretix-api has no data for: an empty answer there is not evidence of anything.
     const noData = new Map<string, number>()
     const noDataEcosystems = new Set<string>()
+    // Builds heretix-api cannot judge (an Exchange cumulative update with no fix on record).
+    const unknownBuilds = new Map<string, UnknownBuild>()
     for (const p of unsearchablePkgs) noData.set(p.ecosystem, (noData.get(p.ecosystem) ?? 0) + 1)
 
     /** The ids heretix-api left out of each package's findings (unfixed findings setting). */
@@ -570,9 +572,10 @@ async function scanAssetNow(
           ...(p.sourcePackage && { sourcePackage: p.sourcePackage }),
           ...(p.sourceVersion && { sourceVersion: p.sourceVersion }),
         })),
-        (batchNoData) => {
+        (batchNoData, batchUnknown = []) => {
           mergeNoData(noData, batchNoData)
           for (const n of batchNoData) noDataEcosystems.add(n.ecosystem)
+          for (const u of batchUnknown) unknownBuilds.set(packageKey(u.package, u.version), u)
         },
         { excludeUnfixed },
       )
@@ -581,7 +584,7 @@ async function scanAssetNow(
         excludedFindings += r.excluded ?? 0
         if (r.excludedIds?.length) leftOut.set(packageKey(r.package, r.version), new Set(r.excludedIds))
         // Its alerts stay as they are, as for a cut package: nothing loaded cannot show they are fixed.
-        if (r.ecosystem && noDataEcosystems.has(r.ecosystem)) {
+        if ((r.ecosystem && noDataEcosystems.has(r.ecosystem)) || unknownBuilds.has(packageKey(r.package, r.version))) {
           // not reconcilable
         } else if (isCompleteBatchResult(r)) {
           reconcilable.add(packageKey(r.package, r.version))
@@ -745,6 +748,7 @@ async function scanAssetNow(
       data: {
         status: "completed", completedAt: new Date(), newAlerts: newAlertCount, heldAlerts: heldCount, cutPackages: cutFindings.size, excludedFindings,
         noDataEcosystems: noDataList(noData) ?? undefined,
+        unknownBuilds: unknownBuilds.size > 0 ? [...unknownBuilds.values()] : undefined,
       },
     })
     await prisma.asset.update({

@@ -101,6 +101,9 @@ export type BatchResultItem = {
 /** An ecosystem heretix-api has no data for, and how many of the searched packages belong to it. */
 export type NoDataEcosystem = { ecosystem: string; packages: number }
 
+/** A build heretix-api cannot judge: its cumulative update has no fix on record (`coverage.unknownBuild`). */
+export type UnknownBuild = { package: string; version: string; reason: string }
+
 // heretix-api runs only a few batch searches at once and answers another with 429 and
 // a Retry-After. Scans send one after another, so this is met only when several run
 // together; waiting for a free slot is better than failing the scan.
@@ -127,12 +130,13 @@ export function batchTimeoutMs(env: string | undefined = process.env.HERETIX_API
 
 /**
  * `onCoverage` is told which ecosystems of the search heretix-api has no data for (its
- * `coverage.noData`); an older heretix-api does not say, and then it is not called.
+ * `coverage.noData`) and which builds it cannot judge (`coverage.unknownBuild`, heretix-api 0.13
+ * and later, otherwise empty); an older heretix-api does not say, and then it is not called.
  * `excludeUnfixed` leaves out unfixed findings no fix is coming for (lib/unfixed-findings.ts).
  */
 export async function batchSearch(
   packages: BatchPackage[],
-  onCoverage?: (noData: NoDataEcosystem[]) => void,
+  onCoverage?: (noData: NoDataEcosystem[], unknownBuild: UnknownBuild[]) => void,
   options: { excludeUnfixed?: boolean } = {},
 ): Promise<BatchResultItem[]> {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
@@ -166,7 +170,8 @@ export async function batchSearch(
     }
     const data = await res.json()
     const noData = data.coverage?.noData
-    if (onCoverage && Array.isArray(noData)) onCoverage(noData)
+    const unknownBuild = data.coverage?.unknownBuild
+    if (onCoverage && Array.isArray(noData)) onCoverage(noData, Array.isArray(unknownBuild) ? unknownBuild : [])
     return data.results ?? []
   }
 }

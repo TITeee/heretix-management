@@ -114,6 +114,21 @@ describe("batchSearch", () => {
     expect(told).toEqual([[{ ecosystem: "npm", packages: 3 }]])
   })
 
+  it("tells which builds heretix-api cannot judge, and none from one that does not say", async () => {
+    const unknown = { package: "Microsoft Exchange Server", version: "15.2.1748.10", reason: "no fix on record" }
+    const withBuilds = { ...ok, json: async () => ({ results: [], coverage: { noData: [], unknownBuild: [unknown] } }) }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(withBuilds))
+    const told: unknown[] = []
+    await batchSearch(pkgs, (_n, u) => told.push(u))
+    expect(told).toEqual([[unknown]])
+
+    const older = { ...ok, json: async () => ({ results: [], coverage: { noData: [] } }) }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(older))
+    told.length = 0
+    await batchSearch(pkgs, (_n, u) => told.push(u))
+    expect(told).toEqual([[]])
+  })
+
   it("does not call back for a heretix-api that does not say", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok))
     const told: unknown[] = []

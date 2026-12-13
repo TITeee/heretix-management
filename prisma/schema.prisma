@@ -143,6 +143,9 @@ model ScanJob {
   // Ecosystems heretix-api has no data for, as [{ ecosystem, packages }]: for their packages
   // "no findings" means nothing is loaded, not that they are safe (see lib/no-data.ts).
   noDataEcosystems Json?
+  // Builds heretix-api could not judge, as [{ package, version, reason }] (an Exchange cumulative
+  // update with no fix on record): "no findings" there says nothing either.
+  unknownBuilds Json?
   createdAt   DateTime  @default(now())
 
   // The dashboard and the asset pages read an asset's latest and last successful scan.

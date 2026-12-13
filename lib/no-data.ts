@@ -1,4 +1,4 @@
-import type { NoDataEcosystem } from "@/lib/heretix-api"
+import type { NoDataEcosystem, UnknownBuild } from "@/lib/heretix-api"
 
 /** Adds the ecosystems of one batch to the running total of a scan (a scan sends several batches). */
 export function mergeNoData(total: Map<string, number>, batch: NoDataEcosystem[]): void {
@@ -39,4 +39,12 @@ export function splitNoData(list: NoDataEcosystem[]): { notLoaded: NoDataEcosyst
     notLoaded: list.filter((n) => !isUnsearchableEcosystem(n.ecosystem)),
     notSearchable: list.filter((n) => isUnsearchableEcosystem(n.ecosystem)),
   }
+}
+
+/** A stored list of builds heretix-api could not judge, read back: only well-formed entries are kept. */
+export function parseUnknownBuilds(value: unknown): UnknownBuild[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (v): v is UnknownBuild => !!v && typeof v.package === "string" && typeof v.version === "string" && typeof v.reason === "string",
+  )
 }

@@ -811,6 +811,28 @@ describe("scanAsset: ecosystems heretix-api has no data for", () => {
     expect(deb.missingSince).not.toBeNull()
   })
 
+  it("records a build heretix-api cannot judge, and leaves its alerts alone", async () => {
+    const asset = await createAsset()
+    const [name, version, ecosystem] = ["Microsoft Exchange Server", "15.2.1748.10", "advisory"]
+    await prisma.package.create({ data: { assetId: asset.id, name, version, rawVersion: version, ecosystem, source: "windows-files", deps: [] } })
+    await prisma.alert.create({
+      data: { assetId: asset.id, packageName: name, packageVersion: version, ecosystem, externalId: "CVE-2026-9003", sources: ["osv"], status: "open" },
+    })
+    const unknown = { package: name, version, reason: "no fix on record" }
+    mockedBatchSearch.mockImplementation(async (sent: { package: string; version: string; ecosystem?: string }[], onCoverage?: (n: unknown, u: unknown) => void) => {
+      onCoverage?.([], [unknown])
+      return sent.map((p) => ({ package: p.package, version: p.version, ecosystem: p.ecosystem, vulnerabilities: [], total: 0, truncated: false }))
+    })
+    await scanAsset(asset.id)
+
+    const job = await prisma.scanJob.findFirstOrThrow({ where: { assetId: asset.id }, orderBy: { createdAt: "desc" } })
+    expect(job.unknownBuilds).toEqual([unknown])
+    // An empty answer for it says nothing, so the alert never starts to close.
+    const alert = await prisma.alert.findFirstOrThrow({ where: { assetId: asset.id } })
+    expect(alert.missingSince).toBeNull()
+    expect(alert.status).toBe("open")
+  })
+
   it("does not send a runtime a scanner listed outside any package manager, and says it was not scanned", async () => {
     const asset = await createAsset()
     for (const [name, version, ecosystem] of [["lodash", "4.17.20", "npm"], ["node", "22.23.5", "generic"], ["pear.php.net/PEAR", "1.10.18", "pear"]]) {
