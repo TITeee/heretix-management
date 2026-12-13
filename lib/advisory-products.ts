@@ -282,7 +282,7 @@ export const ADVISORY_VENDORS: { value: AdvisoryVendor; label: string }[] = [
   { value: "checkpoint", label: "Check Point" },
   { value: "ivanti", label: "Ivanti" },
   { value: "citrix", label: "NetScaler" },
-  { value: "microsoft", label: "Microsoft (Windows Server, .NET, Exchange)" },
+  { value: "microsoft", label: "Microsoft" },
   { value: "oracle", label: "Oracle" },
   { value: "splunk", label: "Splunk" },
   { value: "apache", label: "Apache HTTP Server" },

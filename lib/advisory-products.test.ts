@@ -93,8 +93,8 @@ describe("NetScaler", () => {
 })
 
 describe("Microsoft", () => {
-  it("is offered as a vendor, labelled Microsoft (Windows Server, .NET, Exchange)", () => {
-    expect(ADVISORY_VENDORS).toContainEqual({ value: "microsoft", label: "Microsoft (Windows Server, .NET, Exchange)" })
+  it("is offered as a vendor, labelled Microsoft", () => {
+    expect(ADVISORY_VENDORS).toContainEqual({ value: "microsoft", label: "Microsoft" })
   })
 
   it("lists each supported release and its Server Core installation by MSRC's exact names, newest first", () => {
