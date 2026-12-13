@@ -300,7 +300,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
               <label className="text-sm font-medium">Product <span className="text-destructive">*</span></label>
               <Select value={product} onValueChange={(v) => { setProduct(v ?? product); setVulnCount(null) }}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent className="w-auto min-w-(--anchor-width)">
                   {getProductsByVendor(vendor).map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}

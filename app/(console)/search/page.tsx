@@ -26,7 +26,7 @@ import { VulnDetail, NvdTab, OsvTab, AdvisoryTab, CnaTab, hasCnaData } from "@/c
 import { PackageNameInput } from "@/components/package-name-input"
 import { CatalogPairs, CatalogPicker } from "@/components/catalog-picker"
 import type { CatalogListing } from "@/lib/heretix-api"
-import { ADVISORY_VENDORS, FORTINET_PRODUCTS, advisoryVersionHint, getProductsByVendor, type AdvisoryVendor } from "@/lib/advisory-products"
+import { ADVISORY_VENDORS, FORTINET_PRODUCTS, advisoryVersionHint, getProductsByVendor, shortProductLabel, type AdvisoryVendor } from "@/lib/advisory-products"
 import { distroPriorityLabel } from "@/lib/distro-priority"
 
 type Vuln = {
@@ -378,10 +378,10 @@ export default function SearchPage() {
               value={advisoryProduct}
               onValueChange={(v) => { setAdvisoryProduct(v ?? advisoryProduct); setResults(null) }}
             >
-              <SelectTrigger className="min-w-52">
-                <SelectValue />
+              <SelectTrigger className="w-80" title={advisoryProduct}>
+                <SelectValue>{(v: string) => shortProductLabel(v)}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="w-auto min-w-(--anchor-width)">
                 {getProductsByVendor(advisoryVendor).map((p) => (
                   <SelectItem key={p} value={p}>{p}</SelectItem>
                 ))}

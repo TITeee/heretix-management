@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   getProductsByVendor,
   advisoryVersionHint,
+  shortProductLabel,
   ADVISORY_VENDORS,
   FORTINET_PRODUCTS,
   PALOALTO_PRODUCTS,
@@ -113,6 +114,16 @@ describe("Microsoft", () => {
     expect(MICROSOFT_PRODUCTS).toContain("Microsoft .NET Framework 3.5 on Windows Server 2016")
     // Every .NET entry is one heretix-api stores: 4.8.1 exists from Server 2022, the older 4.x on 2016 and 2019 only.
     expect(MICROSOFT_PRODUCTS).not.toContain("Microsoft .NET Framework 4.8.1 on Windows Server 2019")
+  })
+})
+
+describe("shortProductLabel", () => {
+  it("shortens a long Microsoft name for the closed select and leaves the others alone", () => {
+    expect(shortProductLabel("Microsoft .NET Framework 4.8.1 on Windows Server 2025")).toBe(".NET Framework 4.8.1 on Server 2025")
+    expect(shortProductLabel("Windows Server 2022 (Server Core installation)")).toBe("Windows Server 2022 (Server Core)")
+    expect(shortProductLabel("Microsoft Exchange Server")).toBe("Exchange Server")
+    expect(shortProductLabel("Windows Server 2019")).toBe("Windows Server 2019")
+    expect(shortProductLabel("FortiOS")).toBe("FortiOS")
   })
 })
 

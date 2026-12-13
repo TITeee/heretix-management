@@ -311,6 +311,21 @@ export function getProductsByVendor(vendor: AdvisoryVendor): string[] {
 }
 
 /**
+ * A product name shortened for the closed select, where a long name would push the version
+ * and the Search button onto a second row. Only the display: the list and the search keep
+ * the exact name. "Microsoft .NET Framework 4.8.1 on Windows Server 2025" reads
+ * ".NET Framework 4.8.1 on Server 2025", "Windows Server 2022 (Server Core installation)"
+ * reads "Windows Server 2022 (Server Core)".
+ */
+export function shortProductLabel(product: string): string {
+  return product
+    .replace(/^Microsoft (?=\.NET Framework)/, "")
+    .replace(" on Windows Server ", " on Server ")
+    .replace("(Server Core installation)", "(Server Core)")
+    .replace(/^Microsoft (?=Exchange Server$)/, "")
+}
+
+/**
  * What a vendor's version looks like, for the version input, when it isn't
  * the usual dotted release number: a Windows Server version is the full OS
  * build, whose last number each monthly update raises and which only some
