@@ -388,11 +388,11 @@ export default function SearchPage() {
               </SelectContent>
             </Select>
             <Input
-              placeholder={advisoryVersionHint(advisoryVendor) ? `Version, e.g. ${advisoryVersionHint(advisoryVendor)!.example}` : "Version (optional)"}
-              title={advisoryVersionHint(advisoryVendor)?.help}
+              placeholder={advisoryVersionHint(advisoryVendor, advisoryProduct) ? `Version, e.g. ${advisoryVersionHint(advisoryVendor, advisoryProduct)!.example}` : "Version (optional)"}
+              title={advisoryVersionHint(advisoryVendor, advisoryProduct)?.help}
               value={advisoryVersion}
               onChange={(e) => setAdvisoryVersion(e.target.value)}
-              className={advisoryVersionHint(advisoryVendor) ? "w-56" : "w-40"}
+              className={advisoryVersionHint(advisoryVendor, advisoryProduct) ? "w-56" : "w-40"}
             />
           </>
         ) : (

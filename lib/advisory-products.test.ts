@@ -93,8 +93,8 @@ describe("NetScaler", () => {
 })
 
 describe("Microsoft", () => {
-  it("is offered as a vendor, labelled Microsoft (Windows Server)", () => {
-    expect(ADVISORY_VENDORS).toContainEqual({ value: "microsoft", label: "Microsoft (Windows Server)" })
+  it("is offered as a vendor, labelled Microsoft (Windows Server, .NET, Exchange)", () => {
+    expect(ADVISORY_VENDORS).toContainEqual({ value: "microsoft", label: "Microsoft (Windows Server, .NET, Exchange)" })
   })
 
   it("lists each supported release and its Server Core installation by MSRC's exact names, newest first", () => {
@@ -104,8 +104,15 @@ describe("Microsoft", () => {
       expect(MICROSOFT_PRODUCTS).toContain(`Windows Server ${year}`)
       expect(MICROSOFT_PRODUCTS).toContain(`Windows Server ${year} (Server Core installation)`)
     }
-    expect(new Set(MICROSOFT_PRODUCTS).size).toBe(8)
-    expect(MICROSOFT_PRODUCTS.length).toBe(8)
+    expect(new Set(MICROSOFT_PRODUCTS).size).toBe(MICROSOFT_PRODUCTS.length)
+  })
+
+  it("also lists Exchange Server and the .NET Framework per release and server, by heretix-api's names", () => {
+    expect(MICROSOFT_PRODUCTS).toContain("Microsoft Exchange Server")
+    expect(MICROSOFT_PRODUCTS).toContain("Microsoft .NET Framework 4.8.1 on Windows Server 2025")
+    expect(MICROSOFT_PRODUCTS).toContain("Microsoft .NET Framework 3.5 on Windows Server 2016")
+    // Every .NET entry is one heretix-api stores: 4.8.1 exists from Server 2022, the older 4.x on 2016 and 2019 only.
+    expect(MICROSOFT_PRODUCTS).not.toContain("Microsoft .NET Framework 4.8.1 on Windows Server 2019")
   })
 })
 
@@ -114,5 +121,13 @@ describe("advisoryVersionHint", () => {
     expect(advisoryVersionHint("microsoft")).toMatchObject({ example: "10.0.20348.5761" })
     expect(advisoryVersionHint("microsoft")!.help).toContain("cmd /c ver")
     expect(advisoryVersionHint("fortinet")).toBeNull()
+  })
+
+  it("asks for the file version of a .NET runtime and the ExSetup.exe build of Exchange", () => {
+    expect(advisoryVersionHint("microsoft", "Microsoft .NET Framework 4.8.1 on Windows Server 2025")).toMatchObject({ example: "4.8.9366.0" })
+    expect(advisoryVersionHint("microsoft", "Microsoft .NET Framework 3.5 on Windows Server 2022")).toMatchObject({ example: "2.0.50727.9192" })
+    expect(advisoryVersionHint("microsoft", "Microsoft Exchange Server")!.help).toContain("ExSetup.exe")
+    expect(advisoryVersionHint("microsoft", "Windows Server 2022")!.help).toContain("cmd /c ver")
+    expect(advisoryVersionHint("fortinet", "FortiOS")).toBeNull()
   })
 })

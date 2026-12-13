@@ -223,6 +223,11 @@ export const CITRIX_PRODUCTS = [
 // enter is the full OS build, including the update build revision
 // ("10.0.20348.5761"), which each monthly cumulative update raises; heretix-cli
 // reads it from the registry and reports the same name.
+//
+// Also the .NET Framework per release and Windows Server (versioned by the highest file
+// version of its runtime) and Exchange Server (by its build). Only the releases in use on
+// a supported server are listed, not every product heretix-api holds: the older 4.x
+// releases (4.6.2 to 4.7.2) exist only on Server 2016 and 2019.
 export const MICROSOFT_PRODUCTS = [
   "Windows Server 2025",
   "Windows Server 2025 (Server Core installation)",
@@ -232,6 +237,16 @@ export const MICROSOFT_PRODUCTS = [
   "Windows Server 2019 (Server Core installation)",
   "Windows Server 2016",
   "Windows Server 2016 (Server Core installation)",
+  "Microsoft Exchange Server",
+  "Microsoft .NET Framework 4.8.1 on Windows Server 2025",
+  "Microsoft .NET Framework 4.8.1 on Windows Server 2022",
+  "Microsoft .NET Framework 4.8 on Windows Server 2022",
+  "Microsoft .NET Framework 4.8 on Windows Server 2019",
+  "Microsoft .NET Framework 4.8 on Windows Server 2016",
+  "Microsoft .NET Framework 3.5 on Windows Server 2025",
+  "Microsoft .NET Framework 3.5 on Windows Server 2022",
+  "Microsoft .NET Framework 3.5 on Windows Server 2019",
+  "Microsoft .NET Framework 3.5 on Windows Server 2016",
 ]
 
 export type AdvisoryVendor =
@@ -267,7 +282,7 @@ export const ADVISORY_VENDORS: { value: AdvisoryVendor; label: string }[] = [
   { value: "checkpoint", label: "Check Point" },
   { value: "ivanti", label: "Ivanti" },
   { value: "citrix", label: "NetScaler" },
-  { value: "microsoft", label: "Microsoft (Windows Server)" },
+  { value: "microsoft", label: "Microsoft (Windows Server, .NET, Exchange)" },
   { value: "oracle", label: "Oracle" },
   { value: "splunk", label: "Splunk" },
   { value: "apache", label: "Apache HTTP Server" },
@@ -299,10 +314,24 @@ export function getProductsByVendor(vendor: AdvisoryVendor): string[] {
  * What a vendor's version looks like, for the version input, when it isn't
  * the usual dotted release number: a Windows Server version is the full OS
  * build, whose last number each monthly update raises and which only some
- * tools show. null for the other vendors.
+ * tools show. For Microsoft it depends on the product: the .NET Framework is the
+ * highest file version of its runtime, Exchange Server the build of ExSetup.exe.
+ * null for the other vendors.
  */
-export function advisoryVersionHint(vendor: AdvisoryVendor): { example: string; help: string } | null {
+export function advisoryVersionHint(vendor: AdvisoryVendor, product?: string): { example: string; help: string } | null {
   if (vendor === "microsoft") {
+    if (product?.startsWith("Microsoft .NET Framework")) {
+      return {
+        example: product.includes(" 3.5 ") ? "2.0.50727.9192" : "4.8.9366.0",
+        help: "The highest file version of the runtime's DLLs (heretix-cli reports it): in %WINDIR%\\Microsoft.NET\\Framework64, v4.0.30319 for 4.x and v2.0.50727 for 3.5.",
+      }
+    }
+    if (product === "Microsoft Exchange Server") {
+      return {
+        example: "15.2.1544.25",
+        help: "The build of ExSetup.exe in the Exchange Bin folder (not the Exchange Admin Center version, which can lag behind an update). Its third number is the cumulative update.",
+      }
+    }
     return { example: "10.0.20348.5761", help: "The full OS build, including the last number: run cmd /c ver on the server." }
   }
   return null

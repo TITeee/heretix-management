@@ -309,9 +309,9 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Version <span className="text-destructive">*</span></label>
-              <Input placeholder={`e.g. ${advisoryVersionHint(vendor)?.example ?? "7.4.3"}`} value={advVersion} onChange={(e) => { setAdvVersion(e.target.value); setVulnCount(null) }} />
-              {advisoryVersionHint(vendor) && (
-                <p className="text-xs text-muted-foreground">{advisoryVersionHint(vendor)!.help}</p>
+              <Input placeholder={`e.g. ${advisoryVersionHint(vendor, product)?.example ?? "7.4.3"}`} value={advVersion} onChange={(e) => { setAdvVersion(e.target.value); setVulnCount(null) }} />
+              {advisoryVersionHint(vendor, product) && (
+                <p className="text-xs text-muted-foreground">{advisoryVersionHint(vendor, product)!.help}</p>
               )}
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
