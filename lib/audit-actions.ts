@@ -12,6 +12,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   user_deleted: "User Deleted",
   user_password_reset: "Password Reset",
   settings_updated: "Settings Updated",
+  sla_updated: "SLA Updated",
+  sla_recalculated: "SLA Recalculated",
   asset_created: "Asset Created",
   asset_updated: "Asset Updated",
   asset_deleted: "Asset Deleted",

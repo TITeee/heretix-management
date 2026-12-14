@@ -96,5 +96,9 @@ export const DELETE = withApiErrorHandling("assets.packages.delete", async (
     where: { assetId: pkg.assetId, packageName: pkg.name, packageVersion: pkg.version },
   })
   await prisma.package.delete({ where: { id: pkgId } })
+  // As an import that drops a package records it: what was removed, and the version it had.
+  await prisma.packageHistory.create({
+    data: { assetId: pkg.assetId, packageName: pkg.name, ecosystem: pkg.ecosystem, action: "removed", oldVersion: pkg.version },
+  })
   return new NextResponse(null, { status: 204 })
 })

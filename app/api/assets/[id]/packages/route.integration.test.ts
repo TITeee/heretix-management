@@ -88,13 +88,15 @@ describe("/api/assets/[id]/packages", () => {
     })
   })
 
-  it("deletes a package with its alerts, and leaves the asset's other alerts", async () => {
+  it("deletes a package with its alerts, records the removal, and leaves the asset's other alerts", async () => {
     const pkg = await prisma.package.create({ data: { assetId, name: "FortiOS", version: "7.4.3", rawVersion: "7.4.3", ecosystem: "advisory", source: "manual", deps: [] } })
     await prisma.alert.create({ data: { assetId, packageName: "FortiOS", packageVersion: "7.4.3", ecosystem: "advisory", externalId: "CVE-1", sources: ["advisory"] } })
     await prisma.alert.create({ data: { assetId, packageName: "PAN-OS", packageVersion: "11.1.0", ecosystem: "advisory", externalId: "CVE-2", sources: ["advisory"] } })
     expect((await remove(pkg.id)).status).toBe(204)
     expect(await prisma.package.count({ where: { assetId } })).toBe(0)
     expect((await prisma.alert.findMany({ where: { assetId } })).map((a) => a.externalId)).toEqual(["CVE-2"])
+    expect(await prisma.packageHistory.findFirstOrThrow({ where: { assetId, action: "removed" } })).toMatchObject({ packageName: "FortiOS", ecosystem: "advisory", oldVersion: "7.4.3" })
     expect((await remove(pkg.id)).status).toBe(404)
+    expect(await prisma.packageHistory.count({ where: { action: "removed" } })).toBe(1)
   })
 })

@@ -39,10 +39,32 @@ describe("/api/settings/sla", () => {
   it("lets only an admin save or recalculate", async () => {
     for (const role of ["operator", "viewer"]) {
       as(role)
-      expect((await POST(req("POST", { slaCriticalHours: 48 }))).status, role).toBe(401)
-      expect((await recalculate(req("POST"))).status, role).toBe(401)
+      expect((await POST(req("POST", { slaCriticalHours: 48 }))).status, role).toBe(403)
+      expect((await recalculate(req("POST"))).status, role).toBe(403)
+    }
+    mockedAuth.mockResolvedValue(null as never)
+    expect((await POST(req("POST", { slaCriticalHours: 48 }))).status).toBe(401)
+    expect((await recalculate(req("POST"))).status).toBe(401)
+    expect(await prisma.setting.count()).toBe(0)
+  })
+
+  it("refuses a value that is not a number, and saves nothing (a null KEV period would be due at once)", async () => {
+    for (const body of [{ kevSlaHours: "abc" }, { slaCriticalHours: "12" }, { slaLowDays: null }, { onTimeTargetPercent: true }, { slaEnabled: "yes" }]) {
+      const res = await POST(req("POST", body))
+      expect(res.status, JSON.stringify(body)).toBe(400)
     }
     expect(await prisma.setting.count()).toBe(0)
+    expect(await prisma.auditLog.count()).toBe(0)
+  })
+
+  it("records a saved setting and a recalculation in the audit log, with what changed", async () => {
+    await POST(req("POST", { slaCriticalHours: 48, kevSlaHours: 6 }))
+    await POST(req("POST", { slaCriticalHours: 48 }))
+    const logs = await prisma.auditLog.findMany({ where: { action: "sla_updated" }, orderBy: { createdAt: "asc" } })
+    expect(logs.map((l) => l.detail)).toEqual(["slaCriticalHours: 24 -> 48", "no change"])
+    expect(logs[0]).toMatchObject({ userEmail: "u@example.com" })
+    await recalculate(req("POST"))
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { action: "sla_recalculated" } })).detail).toBe("alerts: 0")
   })
 
   it("recalculates the due dates of open and in-progress alerts from the saved setting, and leaves the closed ones", async () => {

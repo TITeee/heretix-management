@@ -19,6 +19,13 @@ export const POST = withApiErrorHandling("tags.packages.update", async (
     return NextResponse.json({ error: "packageNames must be a non-empty array of package names" }, { status: 400 })
   }
 
+  if (body.action !== "add" && body.action !== "remove") {
+    return NextResponse.json({ error: "action must be add or remove" }, { status: 400 })
+  }
+  const tag = await prisma.tag.findUnique({ where: { id: tagId }, select: { type: true } })
+  if (!tag) return NextResponse.json({ error: "Tag not found" }, { status: 404 })
+  if (tag.type !== "package") return NextResponse.json({ error: "This is an asset tag: package names can only go under a package tag" }, { status: 400 })
+
   if (body.action === "add") {
     await prisma.packageTag.createMany({
       data: packageNames.map((packageName) => ({ tagId, packageName })),
@@ -26,8 +33,6 @@ export const POST = withApiErrorHandling("tags.packages.update", async (
     })
   } else if (body.action === "remove") {
     await prisma.packageTag.deleteMany({ where: { tagId, packageName: { in: packageNames } } })
-  } else {
-    return NextResponse.json({ error: "action must be add or remove" }, { status: 400 })
   }
 
   return new NextResponse(null, { status: 204 })

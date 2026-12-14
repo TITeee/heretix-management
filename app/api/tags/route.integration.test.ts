@@ -77,6 +77,22 @@ describe("/api/tags", () => {
     expect((await tagAssets(req("POST", { action: "move", assetIds: [a.id] }), ctx(tag.id))).status).toBe(400)
   })
 
+  it("refuses, with nothing changed, an unknown tag or asset, and a tag of the other kind", async () => {
+    const a = await asset("a")
+    const assetTag = await prisma.tag.create({ data: { name: "prod", type: "asset" } })
+    const packageTag = await prisma.tag.create({ data: { name: "crypto", type: "package" } })
+
+    expect((await tagAssets(req("POST", { action: "add", assetIds: [a.id] }), ctx("missing"))).status).toBe(404)
+    expect((await tagAssets(req("POST", { action: "add", assetIds: [a.id, "missing"] }), ctx(assetTag.id))).status).toBe(400)
+    expect((await tagAssets(req("POST", { action: "add", assetIds: [a.id] }), ctx(packageTag.id))).status).toBe(400)
+    expect((await tagPackages(req("POST", { action: "add", packageNames: ["openssl"] }), ctx("missing"))).status).toBe(404)
+    expect((await tagPackages(req("POST", { action: "add", packageNames: ["openssl"] }), ctx(assetTag.id))).status).toBe(400)
+    expect(await prisma.assetTag.count()).toBe(0)
+    expect(await prisma.packageTag.count()).toBe(0)
+    // Taking an asset off a tag it never had is no error.
+    expect((await tagAssets(req("POST", { action: "remove", assetIds: [a.id, "missing"] }), ctx(assetTag.id))).status).toBe(204)
+  })
+
   it("puts package names under a tag and takes them off", async () => {
     const tag = await prisma.tag.create({ data: { name: "crypto", type: "package" } })
     expect((await tagPackages(req("POST", { action: "add", packageNames: ["openssl", "libssl3"] }), ctx(tag.id))).status).toBe(204)

@@ -17,6 +17,12 @@ describe("assertPublicHttpUrl", () => {
     // heretix-api often runs beside this app, so loopback and private addresses are allowed.
     await expect(assertPublicHttpUrl("http://127.0.0.1:5000")).resolves.toBeUndefined()
     await expect(assertPublicHttpUrl("http://192.168.1.10")).resolves.toBeUndefined()
+    // An IPv6 address in the URL is read as an address, brackets off, with no lookup.
+    lookup.mockClear()
+    await expect(assertPublicHttpUrl("http://[::1]:5000")).resolves.toBeUndefined()
+    await expect(assertPublicHttpUrl("http://[2001:db8::10]/hook")).resolves.toBeUndefined()
+    await expect(assertPublicHttpUrl("http://[::ffff:10.0.0.5]")).resolves.toBeUndefined()
+    expect(lookup).not.toHaveBeenCalled()
   })
 
   it("refuses what is not an http(s) URL", async () => {
@@ -26,25 +32,26 @@ describe("assertPublicHttpUrl", () => {
   })
 
   it("refuses the cloud metadata service and link-local addresses, written as an address", async () => {
-    for (const url of ["http://169.254.169.254/latest/meta-data/", "http://169.254.0.1"]) {
+    for (const url of [
+      "http://169.254.169.254/latest/meta-data/",
+      "http://169.254.0.1",
+      "http://[fe80::1]",
+      "http://[FE80::abcd]",
+      "http://[fd00:ec2::254]",
+      "http://[::ffff:169.254.169.254]",
+      "http://[febf::1]",
+      "http://[0:0:0:0:0:ffff:a9fe:a9fe]",
+    ]) {
       await expect(assertPublicHttpUrl(url), url).rejects.toThrow("link-local/metadata address")
     }
     expect(lookup).not.toHaveBeenCalled()
   })
 
-  it("refuses an IPv6 address written in the URL, as a name that does not resolve", async () => {
-    // URL keeps the brackets in hostname ("[fe80::1]"), which is no IP to net.isIP and no name to
-    // DNS: every IPv6 literal is refused, the metadata ones and a harmless [::1] alike.
-    lookup.mockImplementation(async () => { throw new Error("ENOTFOUND") })
-    const urls = ["http://[fe80::1]", "http://[fd00:ec2::254]", "http://[::ffff:169.254.169.254]", "http://[::1]:5000"]
-    const results = await Promise.all(urls.map((url) => assertPublicHttpUrl(url).then(() => "allowed", (e: Error) => e.message)))
-    expect(results).toEqual(urls.map(() => "Could not resolve hostname"))
-  })
-
   it("refuses a name that resolves to one, even among other addresses", async () => {
     resolvesTo("93.184.216.34", "169.254.169.254")
     await expect(assertPublicHttpUrl("http://rebind.example")).rejects.toThrow("resolve to a link-local/metadata address")
-    for (const address of ["fe80::1", "FE80::abcd", "fd00:ec2::254", "::ffff:169.254.169.254"]) {
+    // However an address is written: link-local is all of fe80::/10, and an IPv4-mapped one is judged by its IPv4.
+    for (const address of ["fe80::1", "FE80::abcd", "febf::1", "fd00:ec2::254", "::ffff:169.254.169.254", "::ffff:a9fe:a9fe", "0:0:0:0:0:ffff:a9fe:1"]) {
       resolvesTo("2001:db8::1", address)
       await expect(assertPublicHttpUrl("http://v6.example"), address).rejects.toThrow("resolve to a link-local/metadata address")
     }
