@@ -37,6 +37,7 @@ export function TeamsClient() {
   const [error, setError] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState("")
 
   async function load() {
     const [t, u] = await Promise.all([fetch("/api/teams"), fetch("/api/users")])
@@ -92,8 +93,14 @@ export function TeamsClient() {
   async function confirmDelete() {
     if (!deleteTarget) return
     setDeleting(true)
-    await fetch(`/api/teams/${deleteTarget.id}`, { method: "DELETE" })
+    setDeleteError("")
+    const res = await fetch(`/api/teams/${deleteTarget.id}`, { method: "DELETE" })
     setDeleting(false)
+    if (!res.ok) {
+      // 409: an API token of the team still works, and its names are in the message.
+      setDeleteError((await res.json().catch(() => ({}))).error ?? "Failed to delete the team.")
+      return
+    }
     setDeleteTarget(null)
     load()
   }
@@ -205,17 +212,18 @@ export function TeamsClient() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) { setDeleteTarget(null); setDeleteError("") } }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete Team</DialogTitle>
             <DialogDescription>
               Delete <span className="font-medium">{deleteTarget?.name}</span>?
               {deleteTarget && deleteTarget.assetCount > 0 && (
-                <> Its {deleteTarget.assetCount} asset{deleteTarget.assetCount !== 1 && "s"} stay, with no team.</>
+                <> Its {deleteTarget.assetCount} asset{deleteTarget.assetCount !== 1 && "s"} stay, with no team, so any operator can change {deleteTarget.assetCount === 1 ? "it" : "them"}.</>
               )}
             </DialogDescription>
           </DialogHeader>
+          {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
             <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>

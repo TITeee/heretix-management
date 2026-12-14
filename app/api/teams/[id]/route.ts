@@ -59,7 +59,11 @@ export const PATCH = withApiErrorHandling("teams.update", async (
   return NextResponse.json(team)
 })
 
-/** Delete a team. Its assets stay, unassigned. Admin only. */
+/**
+ * Delete a team. Its assets stay, unassigned. Admin only. Refused (409, with the tokens' names)
+ * while an API token of the team still works: deleting it would stop that CI without a word, so
+ * the admin revokes the token first. A revoked or expired token loses its team and is marked so.
+ */
 export const DELETE = withApiErrorHandling("teams.delete", async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -71,7 +75,24 @@ export const DELETE = withApiErrorHandling("teams.delete", async (
   const { id } = await params
   const team = await prisma.team.findUnique({ where: { id }, select: { name: true, _count: { select: { assets: true } } } })
   if (!team) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  await prisma.team.delete({ where: { id } })
+  const live = await prisma.$transaction(async (tx) => {
+    const live = await tx.apiToken.findMany({
+      where: { teamId: id, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    })
+    if (live.length > 0) return live
+    await tx.apiToken.updateMany({ where: { teamId: id }, data: { teamRemoved: true } })
+    await tx.team.delete({ where: { id } })
+    return []
+  })
+  if (live.length > 0) {
+    const names = live.map((t) => t.name)
+    return NextResponse.json(
+      { error: `This team's API tokens still work: ${names.join(", ")}. Revoke them under Settings → Access Tokens first.`, tokens: names },
+      { status: 409 },
+    )
+  }
   await createAuditLog({
     userId: session.user.id, userEmail: session.user.email,
     action: "team_deleted", target: team.name, detail: `assets left unassigned: ${team._count.assets}`,

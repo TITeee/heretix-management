@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { scanAsset } from "@/lib/scan"
 import { carryForwardAlerts } from "@/lib/alerts"
 import { logger } from "@/lib/logger"
@@ -15,11 +15,11 @@ export const PATCH = withApiErrorHandling("assets.packages.update", async (
 ) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const gate = await requireWriter("assets.packages.update")
+  const { pkgId } = await params
+  const owner = await prisma.package.findUnique({ where: { id: pkgId }, select: { assetId: true } })
+  const gate = await requireAssetWriter("assets.packages.update", owner ? [owner.assetId] : [])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { pkgId } = await params
   const { name, version, ecosystem, location, cpe } = await readJsonBody(req)
 
   const pkg = await prisma.package.findUnique({ where: { id: pkgId } })
@@ -86,11 +86,11 @@ export const DELETE = withApiErrorHandling("assets.packages.delete", async (
 ) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const gate = await requireWriter("assets.packages.delete")
+  const { pkgId } = await params
+  const owner = await prisma.package.findUnique({ where: { id: pkgId }, select: { assetId: true } })
+  const gate = await requireAssetWriter("assets.packages.delete", owner ? [owner.assetId] : [])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { pkgId } = await params
 
   const pkg = await prisma.package.findUnique({ where: { id: pkgId } })
   if (!pkg) return NextResponse.json({ error: "Not found" }, { status: 404 })

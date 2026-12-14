@@ -27,7 +27,12 @@ type ApiToken = {
   expiresAt: string
   lastUsedAt: string | null
   revokedAt: string | null
+  teamId: string | null
+  team: { name: string } | null
+  teamRemoved: boolean
 }
+
+type TeamOption = { id: string; name: string }
 
 const SCOPES = [
   { value: "import", help: "Import an inventory / SBOM (POST /api/assets)." },
@@ -51,6 +56,8 @@ export function ApiTokensTab() {
   const [name, setName] = useState("")
   const [scopes, setScopes] = useState<string[]>(["import", "scan"])
   const [lifetime, setLifetime] = useState("90")
+  const [teams, setTeams] = useState<TeamOption[]>([])
+  const [teamId, setTeamId] = useState("none")
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState("")
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
@@ -69,6 +76,7 @@ export function ApiTokensTab() {
 
   useEffect(() => {
     fetch("/api/settings/api-tokens").then(applyList).catch(() => {})
+    fetch("/api/teams").then((r) => (r.ok ? r.json() : [])).then(setTeams).catch(() => {})
   }, [applyList])
 
   async function handleCreate(e: { preventDefault(): void }) {
@@ -79,7 +87,7 @@ export function ApiTokensTab() {
       const res = await fetch("/api/settings/api-tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, scopes, expiresInDays: Number(lifetime) }),
+        body: JSON.stringify({ name, scopes, expiresInDays: Number(lifetime), teamId: teamId === "none" ? null : teamId }),
       })
       const data = await res.json()
       if (!res.ok) { setError(data.error ?? "Failed to create token."); return }
@@ -189,6 +197,23 @@ export function ApiTokensTab() {
               </Select>
               <p className="text-xs text-muted-foreground">Required. Create a new token before this one expires.</p>
             </div>
+            {teams.length > 0 && (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Team</label>
+                <Select value={teamId} onValueChange={(v) => { if (v) setTeamId(v) }}>
+                  <SelectTrigger className="w-60">
+                    <SelectValue>{teamId === "none" ? "No team (any asset)" : teams.find((t) => t.id === teamId)?.name}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No team (any asset)</SelectItem>
+                    {teams.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  A token with a team changes only that team&apos;s assets and the assets with no team, and imports new assets into the team. A team cannot be deleted while one of its tokens still works.
+                </p>
+              </div>
+            )}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" disabled={creating || !name.trim() || scopes.length === 0}>
               {creating ? "Creating..." : "Create Token"}
@@ -229,6 +254,7 @@ export function ApiTokensTab() {
                   <th className="px-4 py-3 text-left font-medium">Name</th>
                   <th className="px-4 py-3 text-left font-medium">Token</th>
                   <th className="px-4 py-3 text-left font-medium">Scopes</th>
+                  <th className="px-4 py-3 text-left font-medium">Team</th>
                   <th className="px-4 py-3 text-left font-medium">Expires</th>
                   <th className="px-4 py-3 text-left font-medium">Last used</th>
                   <th className="px-4 py-3 text-left font-medium">Status</th>
@@ -246,6 +272,7 @@ export function ApiTokensTab() {
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">{t.prefix}…</td>
                       <td className="px-4 py-3">{t.scopes.join(", ")}</td>
+                      <td className="px-4 py-3">{t.team?.name ?? <span className="text-muted-foreground">{t.teamRemoved ? "Deleted team" : "Any"}</span>}</td>
                       <td className="px-4 py-3 text-muted-foreground" suppressHydrationWarning>{formatDate(t.expiresAt)}</td>
                       <td className="px-4 py-3 text-muted-foreground" suppressHydrationWarning>{t.lastUsedAt ? formatDate(t.lastUsedAt) : "Never"}</td>
                       <td className="px-4 py-3"><Badge variant={status.variant}>{status.label}</Badge></td>

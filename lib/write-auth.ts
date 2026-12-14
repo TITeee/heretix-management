@@ -24,3 +24,23 @@ export async function requireWriter(route: string): Promise<{ session: Session }
   }
   return { session }
 }
+
+/**
+ * The session of a request only an admin may make, or the response to send: 401 without a
+ * session, 403 for any other role (recorded in the audit log as `access_denied`).
+ */
+export async function requireAdmin(route: string): Promise<{ session: Session } | { response: NextResponse }> {
+  const session = await auth()
+  if (!session) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+  if (session.user.role !== "admin") {
+    await createAuditLog({
+      userId: session.user.id,
+      userEmail: session.user.email,
+      action: "access_denied",
+      target: route,
+      detail: `role: ${session.user.role}`,
+    })
+    return { response: NextResponse.json({ error: "Forbidden: only an admin can do this" }, { status: 403 }) }
+  }
+  return { session }
+}

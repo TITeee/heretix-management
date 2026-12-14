@@ -29,7 +29,7 @@ describe("isApiTokenScope", () => {
 
 describe("auditIdentity", () => {
   it("records a token actor by name, with no user id", () => {
-    expect(auditIdentity({ via: "token", tokenId: "t1", tokenName: "ci", scopes: ["import"] }))
+    expect(auditIdentity({ via: "token", tokenId: "t1", tokenName: "ci", scopes: ["import"], teamId: null }))
       .toEqual({ userId: null, userEmail: "api-token:ci" })
     expect(auditIdentity({ via: "session", userId: "u1", userEmail: "a@example.com" }))
       .toEqual({ userId: "u1", userEmail: "a@example.com" })

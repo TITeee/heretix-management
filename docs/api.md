@@ -56,12 +56,12 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/tags` | List tags |
-| POST | `/api/tags` | Create a tag (`name`, `type`: `asset` or `package`, `color`, `description`) |
+| POST | `/api/tags` | Create a tag (`name`, `type`: `asset` or `package`, `color`, `description`) (*admin*) |
 | GET | `/api/tags/[id]` | Tag detail: tagged assets or packages, with open alerts per severity tier |
-| PATCH | `/api/tags/[id]` | Update a tag (default tags can't be changed) |
-| DELETE | `/api/tags/[id]` | Delete a tag (default tags can't be deleted) |
-| POST | `/api/tags/[id]/assets` | `{ "action": "add" \| "remove", "assetIds": [...] }` (a single `assetId` also works). Adding an already-tagged asset is a no-op |
-| POST | `/api/tags/[id]/packages` | `{ "action": "add" \| "remove", "packageNames": [...] }` (a single `packageName` also works). Adding an already-tagged package is a no-op |
+| PATCH | `/api/tags/[id]` | Update a tag (default tags can't be changed) (*admin*) |
+| DELETE | `/api/tags/[id]` | Delete a tag (default tags can't be deleted) (*admin*) |
+| POST | `/api/tags/[id]/assets` | `{ "action": "add" \| "remove", "assetIds": [...] }` (a single `assetId` also works). Adding an already-tagged asset is a no-op (*admin*) |
+| POST | `/api/tags/[id]/packages` | `{ "action": "add" \| "remove", "packageNames": [...] }` (a single `packageName` also works). Adding an already-tagged package is a no-op (*admin*) |
 
 ## Search
 
@@ -86,7 +86,7 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | POST | `/api/settings/sla` | Update the SLA settings |
 | POST | `/api/settings/sla/recalculate` | Recalculate due dates of open alerts (*admin*) |
 | GET | `/api/settings/api-tokens` | List access tokens (*admin*) |
-| POST | `/api/settings/api-tokens` | Create one: `name`, `scopes`, `expiresInDays` (1–365). The token is returned once (*admin*) |
+| POST | `/api/settings/api-tokens` | Create one: `name`, `scopes`, `expiresInDays` (1–365), optional `teamId`. The token is returned once (*admin*) |
 | POST | `/api/settings/api-tokens/[id]/revoke` | Revoke a token (*admin*) |
 | DELETE | `/api/settings/api-tokens/[id]` | Delete a revoked or expired token; an active one returns `409` (*admin*) |
 
@@ -112,4 +112,4 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | GET | `/api/teams` | List teams with member and asset counts (every signed-in user; `memberIds` for an admin only) |
 | POST | `/api/teams` | Create a team: `name`, optional `description`, `memberIds` (*admin*) |
 | PATCH | `/api/teams/[id]` | Rename, change the description, or replace the members with `memberIds` (*admin*) |
-| DELETE | `/api/teams/[id]` | Delete a team; its assets are left with no team (*admin*) |
+| DELETE | `/api/teams/[id]` | Delete a team; its assets are left with no team. `409` with `tokens` (their names) while an API token of the team still works (*admin*) |

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { createAuditLog } from "@/lib/audit"
 import { noFixWhere } from "@/lib/remediation-data"
@@ -29,11 +29,10 @@ export const POST = withApiErrorHandling("assets.remediation.accept", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("assets.remediation.accept")
+  const { id: assetId } = await params
+  const gate = await requireAssetWriter("assets.remediation.accept", [assetId])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { id: assetId } = await params
   const body = await readJsonBody(req)
   const alertIds: unknown = body?.alertIds
   const groupKey: unknown = body?.groupKey

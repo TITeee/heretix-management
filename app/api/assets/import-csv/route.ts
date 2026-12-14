@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { validateCsvRows, type RawCsvRow, type CsvImportRow } from "@/lib/csv-import"
@@ -136,6 +137,15 @@ export const POST = withApiErrorHandling("assets.importCsv", async (req: NextReq
   }
   if (rows.length > 500) {
     return NextResponse.json({ error: "at most 500 rows per import" }, { status: 400 })
+  }
+
+  // Rows that add to an existing asset change it: all or nothing, the assets of a team the user
+  // is not in refuse the whole import.
+  if (updateExisting) {
+    const hostnames = rows.map((r: RawCsvRow) => (typeof r?.hostname === "string" ? r.hostname.trim() : "")).filter(Boolean)
+    const existing = await prisma.asset.findMany({ where: { hostname: { in: hostnames } }, select: { id: true } })
+    const teamGate = await requireAssetWriter("assets.importCsv", existing.map((a) => a.id))
+    if ("response" in teamGate) return teamGate.response
   }
 
   const results = await runImport(rows as RawCsvRow[], !!updateExisting, !!commit)

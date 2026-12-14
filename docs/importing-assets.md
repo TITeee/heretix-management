@@ -112,7 +112,7 @@ A row with a new version of a product the asset already has adds a second packag
 
 A CI job can upload an SBOM and scan it in one request, with an access token instead of a login.
 
-1. **Settings → Access Tokens** (admin only): enter a name, scopes, and an expiry (30–365 days), then **Create Token**. The token is shown once; store it as a CI secret.
+1. **Settings → Access Tokens** (admin only): enter a name, scopes, and an expiry (30–365 days), then **Create Token**. Pick a team to keep the token to that team's assets (and the assets with no team): it imports new assets into the team and is refused for another team's assets. A team cannot be deleted while one of its tokens still works: revoke the token first. The token is shown once; store it as a CI secret.
    - `import`: `POST /api/assets` (upload an SBOM)
    - `scan`: `POST /api/assets/[id]/scan`, and `?scan=true` on import
 

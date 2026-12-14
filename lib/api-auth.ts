@@ -73,5 +73,5 @@ export async function authenticate(
   }
 
   await prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
-  return { actor: { via: "token", tokenId: row.id, tokenName: row.name, scopes: held } }
+  return { actor: { via: "token", tokenId: row.id, tokenName: row.name, scopes: held, teamId: row.teamId } }
 }

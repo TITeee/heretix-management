@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAlertWriter } from "@/lib/team-access"
 import { isIgnoreReason, IGNORE_REASONS, REASON_REQUIRES_JUSTIFICATION } from "@/lib/vex"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
@@ -23,11 +23,10 @@ export const PATCH = withApiErrorHandling("alerts.update", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("alerts.update")
+  const { id } = await params
+  const gate = await requireAlertWriter("alerts.update", [id])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { id } = await params
   const body = await readJsonBody(req)
   const { status, notes, vexJustification, ignoreReason } = body
   // Why the alert is set aside, recorded on the event of the change as the Remediation tab's

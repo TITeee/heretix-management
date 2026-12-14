@@ -30,6 +30,7 @@ model Team {
   createdAt   DateTime     @default(now())
   members     TeamMember[]
   assets      Asset[]
+  tokens      ApiToken[]
 }
 
 model TeamMember {
@@ -415,4 +416,10 @@ model ApiToken {
   expiresAt      DateTime
   lastUsedAt     DateTime?
   revokedAt      DateTime?
+  // When set, the token changes only the assets of this team (and creates new assets in it).
+  // A team with a live token cannot be deleted (the route refuses), so only a revoked or expired
+  // token loses its team, and teamRemoved says so: a restriction never turns into none.
+  teamId         String?
+  team           Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  teamRemoved    Boolean   @default(false)
 }

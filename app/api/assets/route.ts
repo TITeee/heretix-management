@@ -8,6 +8,7 @@ import { carryForwardAlerts } from "@/lib/alerts"
 import { PURL_TYPE_MAP } from "@/lib/purl"
 import { convertCycloneDXToInventory } from "@/lib/cyclonedx"
 import { withApiErrorHandling } from "@/lib/api-handler"
+import { assetChangeDenied } from "@/lib/team-access"
 import { authenticate } from "@/lib/api-auth"
 import { auditIdentity, type ApiTokenScope } from "@/lib/api-token"
 import { scanAsset } from "@/lib/scan"
@@ -168,6 +169,10 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
   }))
 
   const existing = await prisma.asset.findFirst({ where: { hostname } })
+  if (existing && !dryRun) {
+    const denied = await assetChangeDenied(actor, "assets.import", existing.teamId)
+    if (denied) return denied
+  }
 
   // Preview mode for the manual upload UI: report what an import would do
   // (which existing asset it matches, and the package diff) without
@@ -318,6 +323,8 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       scannedAt: inventory.scannedAt ? new Date(inventory.scannedAt) : null,
       sbomTool: inventory.sbomTool ?? null,
       packages: { create: incomingPackages },
+      // A token of a team imports into that team.
+      ...(actor.via === "token" && actor.teamId && { teamId: actor.teamId }),
     },
   })
 

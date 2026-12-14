@@ -28,7 +28,7 @@ export function hashApiToken(token: string): string {
 /** Who performed a request, for authorization decisions and the audit log. */
 export type Actor =
   | { via: "session"; userId: string; userEmail: string }
-  | { via: "token"; tokenId: string; tokenName: string; scopes: ApiTokenScope[] }
+  | { via: "token"; tokenId: string; tokenName: string; scopes: ApiTokenScope[]; teamId: string | null }
 
 /** The userId/userEmail pair createAuditLog records for an actor. */
 export function auditIdentity(actor: Actor): { userId: string | null; userEmail: string } {

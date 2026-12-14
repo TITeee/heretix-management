@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { demoModeBlocked } from "@/lib/demo-mode"
@@ -12,11 +12,10 @@ export const POST = withApiErrorHandling("assets.packages.create", async (
 ) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const gate = await requireWriter("assets.packages.create")
+  const { id } = await params
+  const gate = await requireAssetWriter("assets.packages.create", [id])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { id } = await params
 
   const asset = await prisma.asset.findUnique({ where: { id } })
   if (!asset) return NextResponse.json({ error: "Not found" }, { status: 404 })

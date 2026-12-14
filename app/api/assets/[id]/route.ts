@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
@@ -30,11 +30,10 @@ export const PATCH = withApiErrorHandling("assets.update", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("assets.update")
+  const { id } = await params
+  const gate = await requireAssetWriter("assets.update", [id])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { id } = await params
   const body = await readJsonBody(req)
 
   // Only name, hostname, and (for a manually registered asset) type are
@@ -102,11 +101,10 @@ export const DELETE = withApiErrorHandling("assets.delete", async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("assets.delete")
+  const { id } = await params
+  const gate = await requireAssetWriter("assets.delete", [id])
   if ("response" in gate) return gate.response
   const { session } = gate
-
-  const { id } = await params
   const target = await prisma.asset.findUnique({ where: { id }, select: { name: true, hostname: true } })
   await prisma.asset.delete({ where: { id } })
   await createAuditLog({

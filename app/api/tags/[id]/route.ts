@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAdmin } from "@/lib/write-auth"
 import { buildAlertSummary } from "@/components/alerts/alert-summary-badges"
 import { countSeverityByKey, type SeverityCounts } from "@/lib/severity"
 import { withApiErrorHandling } from "@/lib/api-handler"
@@ -148,7 +148,7 @@ export const PATCH = withApiErrorHandling("tags.update", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("tags.update")
+  const gate = await requireAdmin("tags.update")
   if ("response" in gate) return gate.response
   const { session } = gate
 
@@ -178,7 +178,7 @@ export const DELETE = withApiErrorHandling("tags.delete", async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("tags.delete")
+  const gate = await requireAdmin("tags.delete")
   if ("response" in gate) return gate.response
   const { session } = gate
 

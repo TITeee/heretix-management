@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { requireWriter } from "@/lib/write-auth"
+import { requireAdmin } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody, stringList } from "@/lib/request-body"
 
@@ -9,7 +9,7 @@ export const POST = withApiErrorHandling("tags.assets.update", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const gate = await requireWriter("tags.assets.update")
+  const gate = await requireAdmin("tags.assets.update")
   if ("response" in gate) return gate.response
   const { session } = gate
 

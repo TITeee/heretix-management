@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { requireWriter } from "@/lib/write-auth"
+import { requireAssetWriter } from "@/lib/team-access"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { parsePURL } from "@/lib/purl"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
@@ -34,6 +35,9 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
   if (!assetId) {
     return NextResponse.json({ error: "assetId is required — import VEX from an asset's page" }, { status: 400 })
   }
+
+  const teamGate = await requireAssetWriter("vex.import", [assetId])
+  if ("response" in teamGate) return teamGate.response
 
   const body = await readJsonBody(req, importBodyMaxBytes())
   if (body.bomFormat !== "CycloneDX") {

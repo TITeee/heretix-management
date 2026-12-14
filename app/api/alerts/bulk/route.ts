@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { requireWriter } from "@/lib/write-auth"
+import { requireAlertWriter } from "@/lib/team-access"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { createAuditLog } from "@/lib/audit"
 import { parseAlertQuery } from "@/lib/alerts/query-params"
@@ -60,6 +61,10 @@ export const POST = withApiErrorHandling("alerts.bulk", async (req: NextRequest)
   } else {
     return NextResponse.json({ error: "Send ids, or query with expectedRows" }, { status: 400 })
   }
+
+  // All or nothing: one alert of a team the user is not in refuses the whole change.
+  const teamGate = await requireAlertWriter("alerts.bulk", ids)
+  if ("response" in teamGate) return teamGate.response
 
   // Only alerts whose status changes: re-saving the same status is not an event.
   const changing: { id: string; status: string }[] = []
