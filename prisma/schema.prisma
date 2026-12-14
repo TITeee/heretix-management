@@ -7,17 +7,39 @@ datasource db {
 }
 
 model User {
-  id             String   @id @default(cuid())
-  email          String   @unique
+  id             String       @id @default(cuid())
+  email          String       @unique
   password       String
   name           String?
   // operator unless a user is made an admin on purpose (the seed and the
   // Users page say which they create).
-  role           String   @default("operator")
+  role           String       @default("operator")
   // Raised when the password changes: a session carries the number it was
   // opened with, and one that no longer matches is signed out (lib/auth.ts).
-  sessionVersion Int      @default(0)
-  createdAt      DateTime @default(now())
+  sessionVersion Int          @default(0)
+  createdAt      DateTime     @default(now())
+  teams          TeamMember[]
+}
+
+// A group of people who look after a set of assets (see lib/permissions.ts). A user can be in
+// several teams; an asset belongs to one team or to none.
+model Team {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String?
+  createdAt   DateTime     @default(now())
+  members     TeamMember[]
+  assets      Asset[]
+}
+
+model TeamMember {
+  teamId String
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
 }
 
 model Asset {
@@ -39,23 +61,28 @@ model Asset {
   alerts           Alert[]
   packageHistories PackageHistory[]
   assetTags        AssetTag[]
+  // The team that looks after it; none until an admin assigns one. Deleting the team leaves the asset unassigned.
+  teamId           String?
+  team             Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
+
+  @@index([teamId])
 }
 
 model Package {
-  id          String  @id @default(cuid())
-  assetId     String
-  asset       Asset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  name        String
-  version     String
-  rawVersion  String
-  ecosystem   String
-  source      String
-  location    String?
-  cpe         String?
-  direct      Boolean?
-  deps        String[]
+  id               String   @id @default(cuid())
+  assetId          String
+  asset            Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  name             String
+  version          String
+  rawVersion       String
+  ecosystem        String
+  source           String
+  location         String?
+  cpe              String?
+  direct           Boolean?
+  deps             String[]
   // null=required/unknown, "excluded"=non-runtime per CycloneDX component.scope.
   // scope=excluded covers three different reasons, distinguished by category:
   // an npm dev dependency (would not survive `pnpm prune --prod`); an OS
@@ -65,8 +92,8 @@ model Package {
   // that an rpm/deb installed, set on CycloneDX import from its location (see
   // lib/cyclonedx.ts) — its findings belong to that OS package instead.
   // category is null for the npm dev-dependency case.
-  scope       String?
-  category    String?
+  scope            String?
+  category         String?
   // The upstream source package this binary package was split from (dpkg
   // "Source:", rpm SourceRpm, apk "o:"), from heretix-cli's heretix:source-package
   // property. Null when the ecosystem has no such split (npm, PyPI, ...) or the
@@ -74,24 +101,24 @@ model Package {
   // the UI, and for Debian, Ubuntu and Alpine is sent to heretix-api with
   // sourceVersion: their advisories name source packages and source versions.
   // Never part of alert identity.
-  sourcePackage String?
+  sourcePackage    String?
   // The source package's version when it differs from the binary's own (dpkg
   // "Source: lvm2 (2.03.31-2)" on dmsetup 2:1.02.205-2), from heretix-cli's
   // heretix:source-version property or Syft's sourceVersion. Null when they are
   // the same or the SBOM does not say; heretix-api then compares the binary's.
-  sourceVersion String?
+  sourceVersion    String?
   // License strings exactly as the inventory gave them: an SPDX id or
   // expression where the package manager uses SPDX (npm, PyPI, Composer), free
   // text otherwise (rpm's "GPLv2+ and MIT"). Not normalized. One entry per
   // CycloneDX licenses[] item; how several combine is left unstated by the
   // spec, so they are kept apart rather than joined. Display and filtering only.
-  licenses      String[] @default([])
+  licenses         String[] @default([])
   // The optional features installed on a Windows Server (DISM names,
   // "DNS-Server-Full-Role"), on the package for the OS itself, from
   // heretix-cli's heretix:windows-features property. A scan sets aside the
   // findings of a role none of whose features is installed (see lib/scan.ts).
   // Empty when unknown, which is every other package.
-  windowsFeatures String[] @default([])
+  windowsFeatures  String[] @default([])
   // What the host's running processes were doing with an OS package when
   // heretix-cli collected it, from its heretix:in-use, heretix:used-by and
   // heretix:needs-restart properties (read from /proc). inUse: a process had
@@ -101,19 +128,19 @@ model Package {
   // units (or commands) of those processes. needsRestart: a process still runs
   // a file the package has since replaced, so an upgrade is not in effect yet.
   // Facts about the moment of the scan, shown and filtered on, never scored.
-  inUse        Boolean?
-  usedBy       String[] @default([])
-  needsRestart Boolean  @default(false)
+  inUse            Boolean?
+  usedBy           String[] @default([])
+  needsRestart     Boolean  @default(false)
   // Of usedBy, those that still run a replaced file of the package
   // (heretix:restart-needed-by, heretix-cli 0.7.1 and later): the services to
   // restart. Empty when needsRestart is false, or when an older SBOM did not say.
-  restartNeededBy String[] @default([])
+  restartNeededBy  String[] @default([])
   // Set by a scan when heretix-api matched more findings for this package than
   // it sends (5,000 per package), so only the most severe became alerts:
   // findingsMatched is how many matched (null if heretix-api did not say) and
   // findingsReturned how many it sent. Cleared by a scan that is not cut.
   // See lib/findings-cut.ts.
-  findingsCut      Boolean @default(false)
+  findingsCut      Boolean  @default(false)
   findingsMatched  Int?
   findingsReturned Int?
 
@@ -125,28 +152,28 @@ model Package {
 }
 
 model ScanJob {
-  id          String    @id @default(cuid())
-  assetId     String
-  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  status      String    @default("pending")
-  startedAt   DateTime?
-  completedAt DateTime?
-  errorMsg    String?
-  newAlerts   Int       @default(0)
+  id               String    @id @default(cuid())
+  assetId          String
+  asset            Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  status           String    @default("pending")
+  startedAt        DateTime?
+  completedAt      DateTime?
+  errorMsg         String?
+  newAlerts        Int       @default(0)
   // Alerts the scan would have auto-resolved but kept open because too large a
   // share of the asset's open alerts vanished at once (see lib/scan-resolve.ts).
-  heldAlerts  Int       @default(0)
+  heldAlerts       Int       @default(0)
   // Packages heretix-api cut short in this scan (see Package.findingsCut).
-  cutPackages Int       @default(0)
+  cutPackages      Int       @default(0)
   // Findings heretix-api left out in this scan (Unfixed Findings setting).
-  excludedFindings Int  @default(0)
+  excludedFindings Int       @default(0)
   // Ecosystems heretix-api has no data for, as [{ ecosystem, packages }]: for their packages
   // "no findings" means nothing is loaded, not that they are safe (see lib/no-data.ts).
   noDataEcosystems Json?
   // Builds heretix-api could not judge, as [{ package, version, reason }] (an Exchange cumulative
   // update with no fix on record): "no findings" there says nothing either.
-  unknownBuilds Json?
-  createdAt   DateTime  @default(now())
+  unknownBuilds    Json?
+  createdAt        DateTime  @default(now())
 
   // The dashboard and the asset pages read an asset's latest and last successful scan.
   @@index([assetId, createdAt])
@@ -155,73 +182,73 @@ model ScanJob {
 }
 
 model Alert {
-  id             String         @id @default(cuid())
-  assetId        String
-  asset          Asset          @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  packageName    String
-  packageVersion String
-  ecosystem      String
-  externalId     String
-  sources        String[]
-  cvssScore      Float?
-  cvssVector     String?
-  severity       String?
-  summary        String?
-  isKev          Boolean        @default(false)
-  epssScore      Float?
-  epssPercentile Float?
-  fixedVersion   String?
-  approximateMatch Boolean      @default(false)
-  status         String         @default("open")
-  notes             String?
-  resolveReason     String?
-  ignoreReason      String?
-  vexJustification  String?
+  id                  String             @id @default(cuid())
+  assetId             String
+  asset               Asset              @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  packageName         String
+  packageVersion      String
+  ecosystem           String
+  externalId          String
+  sources             String[]
+  cvssScore           Float?
+  cvssVector          String?
+  severity            String?
+  summary             String?
+  isKev               Boolean            @default(false)
+  epssScore           Float?
+  epssPercentile      Float?
+  fixedVersion        String?
+  approximateMatch    Boolean            @default(false)
+  status              String             @default("open")
+  notes               String?
+  resolveReason       String?
+  ignoreReason        String?
+  vexJustification    String?
   // Set when the alert was accepted from the Remediation view's "no fix
   // available" group: the decision only holds while there is no fix, so a scan
   // that finds a fixedVersion reopens it. Cleared by any later manual change to
   // its status or ignore reason.
-  reopenOnFix       Boolean   @default(false)
+  reopenOnFix         Boolean            @default(false)
   // Set when a scan made the alert ignored as not affected because the
   // server does not run the role the finding is in (none of its
   // requiresFeatures installed). The scan reopens it once the role appears.
   // Cleared by any later manual change to its status or ignore reason.
-  notApplicableByScan Boolean @default(false)
+  notApplicableByScan Boolean            @default(false)
   // When a scan first found this open alert no longer reported by heretix-api
   // although its package is unchanged. Cleared when it is reported again; it is
   // resolved once this is older than the grace period (lib/scan-resolve.ts).
-  missingSince      DateTime?
+  missingSince        DateTime?
   // Denormalized copy of the matched Package's sourcePackage, refreshed on
   // every scan. Display-only: groups sibling findings (e.g. binutils's eight
   // binary packages) into one row in the Alerts table. Never part of alert
   // identity, matching, or the unique constraint below — packageName stays
   // the real installed package name throughout.
-  sourcePackage     String?
+  sourcePackage       String?
   // The distro's own rating of this CVE for this package, verbatim from
   // heretix-api (Ubuntu "negligible".."critical", Debian "unimportant"..
   // "high", Red Hat "low".."critical"; null where the source carries none).
   // Display and filtering only: never feeds severity, SLA, or dedup. It comes
   // from a package-level match, so only a scan sets it; the daily metadata
   // refresh (a CVE-level lookup) never sees it.
-  distroPriority    String?
+  distroPriority      String?
   // Why the package has no fix, from heretix-api (normalized: affected /
   // deferred / will_not_fix / out_of_support / under_investigation; the set
   // may grow) plus the source's own wording ("Will not fix"). Red Hat VEX only
   // today; null where the matching source doesn't track fix status. Can sit
   // next to fixedVersion when Red Hat's OVAL and VEX feeds disagree. Same
   // lifecycle as distroPriority: per package match, so only a scan sets it.
-  fixStatus         String?
-  fixStatusDetail   String?
+  fixStatus           String?
+  fixStatusDetail     String?
   // The part of the product the vendor says the CVE is in, verbatim from
   // heretix-api (Microsoft's tag for a Windows Server: "Role: DNS Server",
   // "Windows Kernel"; null where the source gives none). Display only. Same
   // lifecycle as distroPriority: per package match, so only a scan sets it.
-  component         String?
+  component           String?
   // The AlmaLinux or Rocky Linux advisory (ALSA-2026:106287, RLSA-...) that
   // matched the installed package, from the finding's aliases; null for any
   // other ecosystem, and when only Red Hat's data matched (lib/fix-source.ts).
   // Same lifecycle as distroPriority: per package match, so only a scan sets it.
-  distroAdvisory    String?
+  distroAdvisory      String?
   // Computed by PostgreSQL from the columns above (GENERATED ALWAYS AS ...
   // STORED, migration 20261020120000_add_alert_derived_columns), so every
   // write path keeps them right and the Alerts list can filter, group and
@@ -233,18 +260,18 @@ model Alert {
   // One row of the Alerts list: the asset, the upstream source package, its
   // version and the vulnerability, the key the list groups sibling binary
   // packages under ("<assetId>\x1f<sourcePackage ?? packageName>\x1f<packageVersion>\x1f<externalId>").
-  findingKey        String?   @default(dbgenerated())
+  findingKey          String?            @default(dbgenerated())
   // getAlertSeverityTier(severity, cvssScore): critical / high / medium / low / na.
-  severityTier      String?   @default(dbgenerated())
+  severityTier        String?            @default(dbgenerated())
   // distroPriorityLabel(ecosystem, distroPriority): "Red Hat: low", or null.
-  distroLabel       String?   @default(dbgenerated())
-  detectedAt        DateTime       @default(now())
-  dueDate           DateTime?
-  resolvedAt     DateTime?
-  updatedAt      DateTime       @updatedAt
-  comments       AlertComment[]
-  alertEvents    AlertEvent[]
-  chatMessages   AlertChatMessage[]
+  distroLabel         String?            @default(dbgenerated())
+  detectedAt          DateTime           @default(now())
+  dueDate             DateTime?
+  resolvedAt          DateTime?
+  updatedAt           DateTime           @updatedAt
+  comments            AlertComment[]
+  alertEvents         AlertEvent[]
+  chatMessages        AlertChatMessage[]
 
   @@unique([assetId, packageName, packageVersion, ecosystem, externalId])
   @@index([isKev])
@@ -340,9 +367,9 @@ model Tag {
 
 model AssetTag {
   tagId   String
-  tag     Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
   assetId String
-  asset   Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@id([tagId, assetId])
 }

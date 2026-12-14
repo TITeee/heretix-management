@@ -11,6 +11,7 @@ import {
   Settings,
   Tag,
   Users,
+  UsersRound,
   ClipboardList,
   FileChartColumn,
 } from "lucide-react"
@@ -74,6 +75,18 @@ export function AppSidebar({ userRole }: { userRole?: string }) {
               >
                 <Users />
                 <span>Users</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+          {isAdmin && (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                render={<Link href="/teams" />}
+                isActive={pathname.startsWith("/teams")}
+                tooltip={mounted ? "Teams" : undefined}
+              >
+                <UsersRound />
+                <span>Teams</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}

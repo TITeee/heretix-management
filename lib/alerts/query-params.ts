@@ -59,6 +59,8 @@ export type AlertQuery = {
   ecosystems: string[]
   sources: string[]
   tagIds: string[]
+  /** Team ids; "none" stands for the assets no team looks after. */
+  teamIds: string[]
   dependencies: (typeof DEPENDENCIES)[number][]
   inventories: (typeof INVENTORIES)[number][]
   dues: SlaStatus[]
@@ -135,6 +137,7 @@ export function parseAlertQuery(params: Params): AlertQuery {
     ecosystems: list(params, "ecosystem"),
     sources: list(params, "source"),
     tagIds: list(params, "tag"),
+    teamIds: list(params, "team"),
     dependencies: oneOf(list(params, "dependency"), DEPENDENCIES),
     inventories: oneOf(list(params, "inventory"), INVENTORIES),
     dues: oneOf(list(params, "due"), DUE_STATUSES),
@@ -162,6 +165,7 @@ export function alertQueryToSearchParams(q: AlertQuery): URLSearchParams {
   set("ecosystem", q.ecosystems)
   set("source", q.sources)
   set("tag", q.tagIds)
+  set("team", q.teamIds)
   set("dependency", q.dependencies)
   set("inventory", q.inventories)
   set("due", q.dues)

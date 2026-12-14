@@ -18,6 +18,15 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
   const [typeFilter, setTypeFilter] = useState<Set<string>>(new Set())
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set())
   const [licenseFilter, setLicenseFilter] = useState<Set<string>>(new Set())
+  const [teamFilter, setTeamFilter] = useState<Set<string>>(new Set())
+
+  // "none" stands for the assets no team looks after.
+  const teamOptions = useMemo(() => {
+    const teams = [...new Map(data.flatMap(a => (a.team ? [a.team] : [])).map(t => [t.id, t])).values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(t => ({ value: t.id, label: t.name }))
+    return data.some(a => !a.team) && teams.length > 0 ? [...teams, { value: "none", label: "No team" }] : teams
+  }, [data])
 
   const tagOptions = useMemo(() =>
     [...new Map(data.flatMap(a => a.tags).map(t => [t.id, t])).values()]
@@ -35,13 +44,14 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
     data.filter(a => {
       if (typeFilter.size > 0 && !typeFilter.has(a.assetType)) return false
       if (tagFilter.size > 0 && !a.tags.some(t => tagFilter.has(t.id))) return false
+      if (teamFilter.size > 0 && !teamFilter.has(a.team?.id ?? "none")) return false
       if (licenseFilter.size > 0 && !a.licenses.some(l => licenseFilter.has(l))) return false
       return true
     }),
-    [data, typeFilter, tagFilter, licenseFilter]
+    [data, typeFilter, tagFilter, licenseFilter, teamFilter]
   )
 
-  const hasFilter = typeFilter.size > 0 || tagFilter.size > 0 || licenseFilter.size > 0
+  const hasFilter = typeFilter.size > 0 || tagFilter.size > 0 || licenseFilter.size > 0 || teamFilter.size > 0
 
   return (
     <div className="space-y-3">
@@ -58,6 +68,14 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
           selected={tagFilter}
           onSelectedChange={setTagFilter}
         />
+        {teamOptions.length > 0 && (
+          <DataTableFacetedFilter
+            title="Team"
+            options={teamOptions}
+            selected={teamFilter}
+            onSelectedChange={setTeamFilter}
+          />
+        )}
         <DataTableFacetedFilter
           title="License"
           options={licenseOptions}
@@ -66,7 +84,7 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
           searchable
         />
         {hasFilter && (
-          <Button variant="ghost" size="sm" onClick={() => { setTypeFilter(new Set()); setTagFilter(new Set()); setLicenseFilter(new Set()) }}>
+          <Button variant="ghost" size="sm" onClick={() => { setTypeFilter(new Set()); setTagFilter(new Set()); setLicenseFilter(new Set()); setTeamFilter(new Set()) }}>
             Reset <X className="ml-1 size-4" />
           </Button>
         )}

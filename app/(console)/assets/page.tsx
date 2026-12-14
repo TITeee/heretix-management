@@ -25,6 +25,7 @@ async function getAssets(unit: CountUnit) {
     include: {
       _count: { select: { packages: true, alerts: true } },
       assetTags: { include: { tag: { select: { id: true, name: true, color: true, isDefault: true } } } },
+      team: { select: { id: true, name: true } },
     },
   })
 

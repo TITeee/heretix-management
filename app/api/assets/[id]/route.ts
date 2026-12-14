@@ -44,7 +44,18 @@ export const PATCH = withApiErrorHandling("assets.update", async (
   const existing = await prisma.asset.findUnique({ where: { id } })
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const data: { name?: string; hostname?: string; assetType?: string } = {}
+  const data: { name?: string; hostname?: string; assetType?: string; teamId?: string | null } = {}
+  // Which team looks after the asset: only an admin decides, so a team cannot take an asset
+  // from another, and null leaves it with none.
+  if (body.teamId !== undefined) {
+    if (session.user.role !== "admin") {
+      return NextResponse.json({ error: "Only an admin can assign an asset to a team" }, { status: 403 })
+    }
+    if (body.teamId !== null && (typeof body.teamId !== "string" || !(await prisma.team.findUnique({ where: { id: body.teamId } })))) {
+      return NextResponse.json({ error: "Unknown team" }, { status: 400 })
+    }
+    data.teamId = body.teamId
+  }
   if (body.name !== undefined) {
     const name = typeof body.name === "string" ? body.name.trim() : ""
     if (!name) return NextResponse.json({ error: "name must not be empty" }, { status: 400 })

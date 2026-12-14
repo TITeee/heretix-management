@@ -39,7 +39,7 @@ const INVENTORY_OPTIONS = [
 ]
 
 type ListFilterKey =
-  | "assetIds" | "statuses" | "severityTiers" | "risks" | "ecosystems" | "sources" | "tagIds"
+  | "assetIds" | "statuses" | "severityTiers" | "risks" | "ecosystems" | "sources" | "tagIds" | "teamIds"
   | "dependencies" | "inventories" | "dues" | "distroLabels" | "fixStatuses" | "fixes" | "inUses"
 
 /**
@@ -81,6 +81,13 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
   const ecosystemOptions = useMemo(() => facets.ecosystems.map((e) => ({ value: e, label: e })), [facets.ecosystems])
   const sourcesOptions = useMemo(() => facets.sources.map((s) => ({ value: s, label: s.toUpperCase() })), [facets.sources])
   const tagOptions = useMemo(() => facets.tags.map((t) => ({ value: t.id, label: t.name })), [facets.tags])
+  // Offered once there is a team; "No team" beside them when some asset has none.
+  const teamOptions = useMemo(
+    () => facets.teams.length
+      ? [...facets.teams.map((t) => ({ value: t.id, label: t.name })), ...(facets.hasUnassigned ? [{ value: "none", label: "No team" }] : [])]
+      : [],
+    [facets.teams, facets.hasUnassigned]
+  )
   // As the old list: one option per rating present, plus None; hidden when there are none.
   const distroOptions = useMemo(
     () => facets.distroLabels.length
@@ -103,7 +110,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
   const defaults = parseAlertQuery({})
   const hasFilter =
     query.assetIds.length > 0 || query.severityTiers.length > 0 || query.risks.length > 0 || query.ecosystems.length > 0 ||
-    query.sources.length > 0 || query.tagIds.length > 0 || query.dependencies.length > 0 || query.inventories.length > 0 ||
+    query.sources.length > 0 || query.tagIds.length > 0 || query.teamIds.length > 0 || query.dependencies.length > 0 || query.inventories.length > 0 ||
     query.dues.length > 0 || query.distroLabels.length > 0 || query.fixStatuses.length > 0 || query.fixes.length > 0 || query.inUses.length > 0 ||
     query.packageName !== null || query.packageVersion !== null || query.sourcePackage !== null || query.detectedFrom !== null || query.detectedTo !== null ||
     query.statuses.join(",") !== defaults.statuses.join(",")
@@ -212,6 +219,9 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
         <DataTableFacetedFilter title="Ecosystem" options={ecosystemOptions} selected={new Set(query.ecosystems)} onSelectedChange={(v) => setFilter("ecosystems", v)} searchable />
         <DataTableFacetedFilter title="Sources" options={sourcesOptions} selected={new Set(query.sources)} onSelectedChange={(v) => setFilter("sources", v)} />
         <DataTableFacetedFilter title="Tags" options={tagOptions} selected={new Set(query.tagIds)} onSelectedChange={(v) => setFilter("tagIds", v)} searchable />
+        {teamOptions.length > 0 && (
+          <DataTableFacetedFilter title="Team" options={teamOptions} selected={new Set(query.teamIds)} onSelectedChange={(v) => setFilter("teamIds", v)} />
+        )}
         <DataTableFacetedFilter title="Dependency" options={DEPENDENCY_OPTIONS} selected={new Set(query.dependencies)} onSelectedChange={(v) => setFilter("dependencies", v)} />
         <DataTableFacetedFilter title="Inventory" options={INVENTORY_OPTIONS} selected={new Set(query.inventories)} onSelectedChange={(v) => setFilter("inventories", v)} />
         <DataTableFacetedFilter title="In use" options={IN_USE_OPTIONS} selected={new Set(query.inUses)} onSelectedChange={(v) => setFilter("inUses", v)} />

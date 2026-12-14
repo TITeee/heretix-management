@@ -30,6 +30,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   history_purged: "History Purged",
   audit_exported: "Audit Log Exported",
   access_denied: "Access Denied",
+  team_created: "Team Created",
+  team_updated: "Team Updated",
+  team_deleted: "Team Deleted",
 }
 
 export function auditActionLabel(action: string): string {

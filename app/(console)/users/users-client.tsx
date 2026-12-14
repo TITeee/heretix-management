@@ -29,6 +29,7 @@ type User = {
   name: string | null
   role: string
   createdAt: string
+  teams: string[]
 }
 
 export function UsersClient({ currentUserId }: { currentUserId: string }) {
@@ -138,6 +139,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                 <th className="px-4 py-3 text-left font-medium">Name</th>
                 <th className="px-4 py-3 text-left font-medium">Email</th>
                 <th className="px-4 py-3 text-left font-medium">Role</th>
+                <th className="px-4 py-3 text-left font-medium">Teams</th>
                 <th className="px-4 py-3 text-left font-medium">Created</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
@@ -156,6 +158,11 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                       <Badge variant={user.role === "admin" ? "default" : "outline"}>
                         {user.role}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {user.teams.map((t) => <Badge key={t} variant="secondary" className="font-normal">{t}</Badge>)}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground" suppressHydrationWarning>
                       {new Date(user.createdAt).toLocaleDateString()}

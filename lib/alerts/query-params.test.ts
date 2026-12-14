@@ -65,7 +65,7 @@ describe("alertQueryToSearchParams", () => {
   it("round-trips through parseAlertQuery", () => {
     const params = {
       assetId: "a1,a2", status: "resolved", severity: "critical,na", risk: "malware", ecosystem: "Red Hat:9",
-      source: "osv", tag: "t1", dependency: "direct", inventory: "missing", due: "overdue", distro: "Red Hat: low,none",
+      source: "osv", tag: "t1", team: "team1,none", dependency: "direct", inventory: "missing", due: "overdue", distro: "Red Hat: low,none",
       fixStatus: "deferred", fix: "available", packageName: "openssl", packageVersion: "1.0", sourcePackage: "glibc", q: "kern", vuln: "CVE-2026",
       sort: "epssScore", dir: "asc", size: "25", page: "3",
     }

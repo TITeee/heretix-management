@@ -1,3 +1,4 @@
+import { auth } from "@/lib/auth"
 import { parseNoData, parseUnknownBuilds, splitNoData } from "@/lib/no-data"
 import { prisma } from "@/lib/db"
 import { notFound } from "next/navigation"
@@ -58,9 +59,15 @@ export default async function AssetDetailPage({
   const query = await searchParams
   const tabParam = typeof query.tab === "string" ? query.tab : null
   const focusParam = typeof query.focus === "string" ? query.focus : null
+  const session = await auth()
+  // Only an admin assigns an asset to a team, so only an admin needs the list to pick from.
+  const teams = session?.user.role === "admin"
+    ? await prisma.team.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } })
+    : []
   const asset = await prisma.asset.findUnique({
     where: { id },
     include: {
+      team: { select: { id: true, name: true } },
       // rawVersion/deps aren't used on this page (the dependency graph
       // fetches its own data separately) — select only what
       // packagesWithAlerts/PackagesTable actually read.
@@ -224,9 +231,10 @@ export default async function AssetDetailPage({
           </div>
           {/* The hostname is what an import matches on, so it is always shown, even when it is also the name. */}
           <p className="mt-1 font-mono text-xs text-muted-foreground">{asset.hostname}</p>
+          {asset.team && <p className="mt-1 text-xs text-muted-foreground">Team: <span className="font-medium text-foreground">{asset.team.name}</span></p>}
         </div>
         <div className="flex items-center gap-2">
-          <EditAssetDialog asset={{ id: asset.id, name: asset.name, hostname: asset.hostname, assetType: asset.assetType, isManual: asset.osId === "manual" }} />
+          <EditAssetDialog asset={{ id: asset.id, name: asset.name, hostname: asset.hostname, assetType: asset.assetType, isManual: asset.osId === "manual", teamId: asset.teamId }} teams={teams} />
           <DeleteAssetButton assetId={asset.id} assetName={asset.name || asset.hostname} />
           {/* A manually registered asset (network device, firewall) has no SBOM to update from. */}
           {asset.osId !== "manual" && (

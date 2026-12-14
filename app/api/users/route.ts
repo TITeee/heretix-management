@@ -14,10 +14,10 @@ export const GET = withApiErrorHandling("users.list", async () => {
   if (session.user.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const users = await prisma.user.findMany({
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+    select: { id: true, email: true, name: true, role: true, createdAt: true, teams: { select: { team: { select: { name: true } } } } },
     orderBy: { createdAt: "asc" },
   })
-  return NextResponse.json(users)
+  return NextResponse.json(users.map(({ teams, ...u }) => ({ ...u, teams: teams.map((t) => t.team.name).sort() })))
 })
 
 export const POST = withApiErrorHandling("users.create", async (req: NextRequest) => {

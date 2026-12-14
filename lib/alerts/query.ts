@@ -67,6 +67,14 @@ export function alertConditions(q: AlertQuery, now: Date): Prisma.Sql[] {
       OR EXISTS (SELECT 1 FROM "PackageTag" t WHERE t."packageName" = a."packageName" AND t."tagId" IN (${inList(q.tagIds)}))
     )`)
   }
+  if (q.teamIds.length) {
+    // "none" is the assets with no team, beside the teams named.
+    const teams = q.teamIds.filter((t) => t !== "none")
+    const parts: Prisma.Sql[] = []
+    if (teams.length) parts.push(Prisma.sql`s."teamId" IN (${inList(teams)})`)
+    if (q.teamIds.includes("none")) parts.push(Prisma.sql`s."teamId" IS NULL`)
+    c.push(Prisma.sql`EXISTS (SELECT 1 FROM "Asset" s WHERE s."id" = a."assetId" AND (${Prisma.join(parts, " OR ")}))`)
+  }
   if (q.dependencies.length) {
     const want = q.dependencies.map((d) => d === "direct")
     c.push(Prisma.sql`EXISTS (SELECT 1 FROM "Package" p WHERE ${PACKAGE_MATCH} AND p."direct" IN (${Prisma.join(want)}))`)
@@ -338,6 +346,9 @@ export type AlertListFacets = {
   distroLabels: string[]
   fixStatuses: string[]
   tags: { id: string; name: string }[]
+  /** The teams, and whether some asset with alerts has none ("No team" is offered then). */
+  teams: { id: string; name: string }[]
+  hasUnassigned: boolean
 }
 
 // The filter values change only when a scan or an import adds or drops an
@@ -357,7 +368,7 @@ export function alertListFacets(): Promise<AlertListFacets> {
 }
 
 async function loadAlertListFacets(): Promise<AlertListFacets> {
-  const [assets, ecosystems, sources, distroLabels, fixStatuses, tags] = await Promise.all([
+  const [assets, ecosystems, sources, distroLabels, fixStatuses, tags, teams, unassigned] = await Promise.all([
     prisma.$queryRaw<{ id: string; name: string; hostname: string }[]>`
       SELECT s."id", s."name", s."hostname" FROM "Asset" s
       WHERE EXISTS (SELECT 1 FROM "Alert" a WHERE a."assetId" = s."id")`,
@@ -369,6 +380,9 @@ async function loadAlertListFacets(): Promise<AlertListFacets> {
       SELECT t."id", t."name" FROM "Tag" t
       WHERE EXISTS (SELECT 1 FROM "AssetTag" at JOIN "Alert" a ON a."assetId" = at."assetId" WHERE at."tagId" = t."id")
          OR EXISTS (SELECT 1 FROM "PackageTag" pt JOIN "Alert" a ON a."packageName" = pt."packageName" WHERE pt."tagId" = t."id")`,
+    prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.$queryRaw<{ one: number }[]>`
+      SELECT 1 AS one FROM "Asset" s WHERE s."teamId" IS NULL AND EXISTS (SELECT 1 FROM "Alert" a WHERE a."assetId" = s."id") LIMIT 1`,
   ])
   const values = (rows: { v: string }[]) => rows.map((r) => r.v).sort()
   return {
@@ -378,5 +392,7 @@ async function loadAlertListFacets(): Promise<AlertListFacets> {
     distroLabels: values(distroLabels),
     fixStatuses: values(fixStatuses),
     tags: tags.sort((x, y) => x.name.localeCompare(y.name)),
+    teams,
+    hasUnassigned: unassigned.length > 0,
   }
 }

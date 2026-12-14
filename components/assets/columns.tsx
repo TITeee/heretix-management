@@ -37,6 +37,8 @@ export type AssetRow = {
   _count: { packages: number; alerts: number }
   openAlerts: { critical: number; high: number; medium: number; low: number; na: number }
   tags: { id: string; name: string; color: string | null; isDefault?: boolean }[]
+  /** The team that looks after it, or null. */
+  team: { id: string; name: string } | null
   // Distinct license strings across the asset's packages; filter-only, no column.
   licenses: string[]
 }
@@ -101,6 +103,16 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
       </Button>
     ),
     cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original._count.packages}</span>,
+  },
+  {
+    id: "team",
+    accessorFn: (row) => row.team?.name ?? "",
+    header: ({ column }) => (
+      <Button variant="ghost" size="sm" onClick={() => column.toggleSorting()}>
+        Team <ArrowUpDown className="ml-1 h-3 w-3" />
+      </Button>
+    ),
+    cell: ({ row }) => <span className="text-xs">{row.original.team?.name ?? <span className="text-muted-foreground">-</span>}</span>,
   },
   {
     id: "tags",

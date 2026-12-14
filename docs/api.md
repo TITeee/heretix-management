@@ -104,3 +104,12 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | POST | `/api/users` | Create a user (*admin*) |
 | PATCH | `/api/users/[id]` | Update a user (*admin*) |
 | DELETE | `/api/users/[id]` | Delete a user (*admin*) |
+
+## Teams
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/teams` | List teams with member and asset counts (every signed-in user; `memberIds` for an admin only) |
+| POST | `/api/teams` | Create a team: `name`, optional `description`, `memberIds` (*admin*) |
+| PATCH | `/api/teams/[id]` | Rename, change the description, or replace the members with `memberIds` (*admin*) |
+| DELETE | `/api/teams/[id]` | Delete a team; its assets are left with no team (*admin*) |

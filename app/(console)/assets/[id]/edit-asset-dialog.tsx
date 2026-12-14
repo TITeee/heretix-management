@@ -22,14 +22,19 @@ type AssetEditProps = {
   assetType: string
   // Registered by hand (Add Manually / Import CSV) rather than from an SBOM.
   isManual: boolean
+  teamId: string | null
 }
 
-export function EditAssetDialog({ asset }: { asset: AssetEditProps }) {
+const NO_TEAM = "none"
+
+/** `teams` is the list to pick the asset's team from: given to an admin, who alone assigns it. */
+export function EditAssetDialog({ asset, teams }: { asset: AssetEditProps; teams: { id: string; name: string }[] }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(asset.name)
   const [hostname, setHostname] = useState(asset.hostname)
   const [assetType, setAssetType] = useState(asset.assetType)
+  const [teamId, setTeamId] = useState(asset.teamId ?? NO_TEAM)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -37,6 +42,7 @@ export function EditAssetDialog({ asset }: { asset: AssetEditProps }) {
     setName(asset.name)
     setHostname(asset.hostname)
     setAssetType(asset.assetType)
+    setTeamId(asset.teamId ?? NO_TEAM)
     setError("")
     setOpen(true)
   }
@@ -51,7 +57,11 @@ export function EditAssetDialog({ asset }: { asset: AssetEditProps }) {
       const res = await fetch(`/api/assets/${asset.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, hostname, ...(asset.isManual && { assetType }) }),
+        body: JSON.stringify({
+          name, hostname,
+          ...(asset.isManual && { assetType }),
+          ...(teams.length > 0 && teamId !== (asset.teamId ?? NO_TEAM) && { teamId: teamId === NO_TEAM ? null : teamId }),
+        }),
       })
       if (!res.ok) {
         const data = await res.json()
@@ -102,6 +112,20 @@ export function EditAssetDialog({ asset }: { asset: AssetEditProps }) {
                 <SelectContent>
                   <SelectItem value="host">Host</SelectItem>
                   <SelectItem value="docker_image">Docker Image</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {teams.length > 0 && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Team</label>
+              <Select value={teamId} onValueChange={(v) => { if (v) setTeamId(v) }}>
+                <SelectTrigger className="w-60">
+                  <SelectValue>{teamId === NO_TEAM ? "No team" : teams.find((t) => t.id === teamId)?.name ?? "No team"}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_TEAM}>No team</SelectItem>
+                  {teams.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
