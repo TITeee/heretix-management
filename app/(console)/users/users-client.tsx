@@ -161,7 +161,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
-                        {user.teams.map((t) => <Badge key={t} variant="secondary" className="font-normal">{t}</Badge>)}
+                        {user.teams.map((t) => <Badge key={t} variant="outline" className="font-normal">{t}</Badge>)}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground" suppressHydrationWarning>

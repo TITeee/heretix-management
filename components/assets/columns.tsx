@@ -112,7 +112,10 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
         Team <ArrowUpDown className="ml-1 h-3 w-3" />
       </Button>
     ),
-    cell: ({ row }) => <span className="text-xs">{row.original.team?.name ?? <span className="text-muted-foreground">-</span>}</span>,
+    // The column is shown only once teams are in use (AssetsTable), so "No team" is worth saying.
+    cell: ({ row }) => row.original.team
+      ? <Badge variant="outline" className="font-normal">{row.original.team.name}</Badge>
+      : <span className="text-xs text-muted-foreground">No team</span>,
   },
   {
     id: "tags",

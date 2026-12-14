@@ -1,5 +1,7 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
+import { isMyTeamsFilter } from "@/lib/my-teams"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 import { DataTable } from "@/components/data-table/data-table"
@@ -13,12 +15,14 @@ const TYPE_OPTIONS = [
   { value: "docker_image", label: "Docker Image" },
 ]
 
-export function AssetsTable({ data }: { data: AssetRow[] }) {
+export function AssetsTable({ data, teamsInUse, initialTeams }: { data: AssetRow[]; teamsInUse: boolean; initialTeams: string[] }) {
   const router = useRouter()
   const [typeFilter, setTypeFilter] = useState<Set<string>>(new Set())
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set())
   const [licenseFilter, setLicenseFilter] = useState<Set<string>>(new Set())
-  const [teamFilter, setTeamFilter] = useState<Set<string>>(new Set())
+  // ?team= (the sidebar's link opens the list on the user's teams, lib/my-teams.ts).
+  const [teamFilter, setTeamFilter] = useState<Set<string>>(() => new Set(initialTeams))
+  const { teamIds: myTeams } = useAccess()
 
   // "none" stands for the assets no team looks after.
   const teamOptions = useMemo(() => {
@@ -55,6 +59,14 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
 
   return (
     <div className="space-y-3">
+      {isMyTeamsFilter([...teamFilter], myTeams) && (
+        <p className="text-sm text-muted-foreground">
+          Showing the assets of your teams.{" "}
+          <button type="button" className="underline hover:text-foreground" onClick={() => setTeamFilter(new Set())}>
+            Show every team
+          </button>
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <DataTableFacetedFilter
           title="Type"
@@ -68,7 +80,7 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
           selected={tagFilter}
           onSelectedChange={setTagFilter}
         />
-        {teamOptions.length > 0 && (
+        {(teamOptions.length > 0 || teamFilter.size > 0) && (
           <DataTableFacetedFilter
             title="Team"
             options={teamOptions}
@@ -95,7 +107,7 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
         filterColumn="name"
         filterPlaceholder="Search by name or hostname..."
         onRowClick={(row) => router.push(`/assets/${row.id}`)}
-        initialColumnVisibility={{ scannedAt: false }}
+        initialColumnVisibility={{ scannedAt: false, team: teamsInUse }}
       />
     </div>
   )

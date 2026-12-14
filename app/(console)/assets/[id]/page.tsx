@@ -109,6 +109,9 @@ export default async function AssetDetailPage({
   if (!asset) notFound()
   // Whether this user changes this asset: its controls are shown, locked with the reason, or hidden.
   const write = await assetWriteMode(session?.user, asset)
+  // An asset with no team is changed by any operator. Said once teams are in use, so it does not
+  // read like a team's asset; without teams every asset is like this and there is nothing to say.
+  const teamsInUse = teams.length > 0 || (await prisma.team.count()) > 0
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
 
   const openAlerts = await prisma.alert.count({
@@ -237,7 +240,19 @@ export default async function AssetDetailPage({
           </div>
           {/* The hostname is what an import matches on, so it is always shown, even when it is also the name. */}
           <p className="mt-1 font-mono text-xs text-muted-foreground">{asset.hostname}</p>
-          {asset.team && <p className="mt-1 text-xs text-muted-foreground">Team: <span className="font-medium text-foreground">{asset.team.name}</span></p>}
+          {asset.team && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+              Team <Badge variant="outline" className="font-normal">{asset.team.name}</Badge>
+            </p>
+          )}
+          {!asset.team && teamsInUse && (
+            <p className="mt-1 text-xs text-sky-700 dark:text-sky-400">
+              No team: any operator can change this asset.{" "}
+              {session?.user.role === "admin"
+                ? "Put it in a team from Edit or a team's page."
+                : "An admin can put it in a team."}
+            </p>
+          )}
           {write.mode === "locked" && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">{write.reason}</p>}
         </div>
         <div className="flex items-center gap-2">

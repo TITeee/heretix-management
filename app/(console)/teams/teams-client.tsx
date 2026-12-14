@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -27,6 +27,7 @@ type Team = {
 type UserRow = { id: string; email: string; name: string | null; role: string }
 
 export function TeamsClient() {
+  const router = useRouter()
   const [teams, setTeams] = useState<Team[]>([])
   const [users, setUsers] = useState<UserRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -146,10 +147,12 @@ export function TeamsClient() {
               <tr><td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">No teams yet.</td></tr>
             )}
             {teams.map((team) => (
-              <tr key={team.id} className="border-b last:border-0">
-                <td className="px-4 py-3 font-medium">
-                  <Link href={`/teams/${team.id}`} className="hover:underline">{team.name}</Link>
-                </td>
+              <tr
+                key={team.id}
+                className="border-b last:border-0 hover:bg-muted/50 cursor-pointer"
+                onClick={() => router.push(`/teams/${team.id}`)}
+              >
+                <td className="px-4 py-3 font-medium">{team.name}</td>
                 <td className="px-4 py-3 text-muted-foreground">{team.description || "-"}</td>
                 <td className="px-4 py-3">
                   {team.memberCount > 0
@@ -158,7 +161,7 @@ export function TeamsClient() {
                 </td>
                 <td className="px-4 py-3">{team.assetCount}</td>
                 <td className="px-4 py-3 text-right">
-                  <div className="flex justify-end gap-1">
+                  <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                     <Button variant="ghost" size="sm" onClick={() => openEdit(team)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>

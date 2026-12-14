@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { teamParam } from "@/lib/my-teams"
 import { auth } from "@/lib/auth"
 import { canWrite } from "@/lib/permissions"
 import { WriteGate } from "@/components/access/write-gate"
@@ -62,14 +63,14 @@ async function getAssets(unit: CountUnit) {
   }))
 }
 
-export default async function AssetsPage() {
+export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ team?: string | string[] }> }) {
   // Rendered per request: the console's sign-in check is in the layout, which renders
   // beside this page, so without this the build tried to prerender it and ran its queries
   // with no database (prisma:error in every image build).
   await connection()
   const session = await auth()
   const unit = await readCountUnit()
-  const assets = await getAssets(unit)
+  const [assets, teamCount] = await Promise.all([getAssets(unit), prisma.team.count()])
 
   return (
     <div className="space-y-4">
@@ -114,7 +115,7 @@ export default async function AssetsPage() {
         <Info className="h-3.5 w-3.5 shrink-0" />
         Open Alerts: {countUnitNote(unit)}
       </p>
-      <AssetsTable data={assets} />
+      <AssetsTable data={assets} teamsInUse={teamCount > 0} initialTeams={teamParam((await searchParams).team)} />
     </div>
   )
 }

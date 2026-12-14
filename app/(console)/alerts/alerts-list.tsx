@@ -1,6 +1,6 @@
 "use client"
 
-import { isMyTeamsFilter } from "@/lib/alerts/my-teams"
+import { isMyTeamsFilter } from "@/lib/my-teams"
 import { useAccess } from "@/components/access/access-provider"
 import React, { useMemo, useState, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
@@ -205,7 +205,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
 
       {isMyTeamsFilter(query.teamIds, access.teamIds) && (
         <p className="text-sm text-muted-foreground">
-          Showing the alerts of your teams and of the assets with no team.{" "}
+          Showing the alerts of your teams.{" "}
           <button type="button" className="underline hover:text-foreground" onClick={() => setFilter("teamIds", new Set())}>
             Show every team
           </button>
