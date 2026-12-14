@@ -1,5 +1,6 @@
 "use client"
 
+import { TeamBadge } from "@/components/teams/team-badge"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -161,7 +162,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
-                        {user.teams.map((t) => <Badge key={t} variant="outline" className="font-normal">{t}</Badge>)}
+                        {user.teams.map((t) => <TeamBadge key={t} name={t} />)}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground" suppressHydrationWarning>

@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth"
+import { TeamBadge } from "@/components/teams/team-badge"
 import { parseNoData, parseUnknownBuilds, splitNoData } from "@/lib/no-data"
 import { prisma } from "@/lib/db"
 import { notFound } from "next/navigation"
@@ -242,7 +243,7 @@ export default async function AssetDetailPage({
           <p className="mt-1 font-mono text-xs text-muted-foreground">{asset.hostname}</p>
           {asset.team && (
             <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-              Team <Badge variant="outline" className="font-normal">{asset.team.name}</Badge>
+              Team <TeamBadge name={asset.team.name} />
             </p>
           )}
           {!asset.team && teamsInUse && (

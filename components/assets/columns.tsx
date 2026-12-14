@@ -1,5 +1,6 @@
 "use client"
 
+import { TeamBadge } from "@/components/teams/team-badge"
 import { ColumnDef } from "@tanstack/react-table"
 import { ArrowUpDown, Trash2 } from "lucide-react"
 import { OSIcon } from "@/components/assets/os-icon"
@@ -114,7 +115,7 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
     ),
     // The column is shown only once teams are in use (AssetsTable), so "No team" is worth saying.
     cell: ({ row }) => row.original.team
-      ? <Badge variant="outline" className="font-normal">{row.original.team.name}</Badge>
+      ? <TeamBadge name={row.original.team.name} />
       : <span className="text-xs text-muted-foreground">No team</span>,
   },
   {
