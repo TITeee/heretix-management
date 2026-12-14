@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { refreshRunningSince, runRefresh } from "@/lib/refresh-run"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { demoModeBlocked } from "@/lib/demo-mode"
@@ -7,8 +8,9 @@ import { demoModeBlocked } from "@/lib/demo-mode"
 export const POST = withApiErrorHandling("alerts.refresh", async () => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("alerts.refresh")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const result = await runRefresh()
   if (!result) {

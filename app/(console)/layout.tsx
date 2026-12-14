@@ -36,6 +36,11 @@ export default async function ConsoleLayout({
             vulnerability database holds only what the sample assets need. Triage, comments and exports work.
           </div>
         )}
+        {dbUser?.role === "viewer" && (
+          <div className="border-b border-slate-300 bg-slate-50 px-6 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-200">
+            This account is read only. Changes are not available; ask an admin for the Operator role if you need to make them.
+          </div>
+        )}
         {scansPaused && !isDemoMode() && (
           <div className="border-b border-amber-400 bg-amber-50 px-6 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
             Automatic scans are paused: the scheduled scan and scans after an upload do not run. Scans started by hand still run.{" "}

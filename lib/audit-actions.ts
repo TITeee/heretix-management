@@ -29,6 +29,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ai_chat_cleared: "AI Chat Cleared",
   history_purged: "History Purged",
   audit_exported: "Audit Log Exported",
+  access_denied: "Access Denied",
 }
 
 export function auditActionLabel(action: string): string {

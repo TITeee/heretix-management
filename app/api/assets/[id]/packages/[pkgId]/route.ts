@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { scanAsset } from "@/lib/scan"
 import { carryForwardAlerts } from "@/lib/alerts"
 import { logger } from "@/lib/logger"
@@ -14,8 +15,9 @@ export const PATCH = withApiErrorHandling("assets.packages.update", async (
 ) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("assets.packages.update")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { pkgId } = await params
   const { name, version, ecosystem, location, cpe } = await readJsonBody(req)
@@ -84,8 +86,9 @@ export const DELETE = withApiErrorHandling("assets.packages.delete", async (
 ) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("assets.packages.delete")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { pkgId } = await params
 

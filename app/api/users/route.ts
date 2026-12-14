@@ -6,6 +6,7 @@ import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { passwordProblem } from "@/lib/password"
+import { isRole } from "@/lib/permissions"
 
 export const GET = withApiErrorHandling("users.list", async () => {
   const session = await auth()
@@ -31,7 +32,7 @@ export const POST = withApiErrorHandling("users.create", async (req: NextRequest
   }
   const problem = passwordProblem(password)
   if (problem) return NextResponse.json({ error: problem }, { status: 400 })
-  if (role && !["admin", "operator"].includes(role)) {
+  if (role && !isRole(role)) {
     return NextResponse.json({ error: "Invalid role" }, { status: 400 })
   }
 

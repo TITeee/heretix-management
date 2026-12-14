@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import type { Alert } from "@prisma/client"
 import { AI_PROMPT_INTRO, AI_PROMPT_TASK } from "@/lib/ai-prompt-text"
 import { languageInstruction } from "@/lib/ai-language"
@@ -73,8 +74,9 @@ export const POST = withApiErrorHandling("alerts.chat.send", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("alerts.chat.send")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { id } = await params
   const body = await readJsonBody(req).catch((err) => {
@@ -136,8 +138,9 @@ export const DELETE = withApiErrorHandling("alerts.chat.clear", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("alerts.chat.clear")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { id } = await params
   const alert = await prisma.alert.findUnique({ where: { id }, select: { externalId: true } })

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 
@@ -18,8 +19,9 @@ export const GET = withApiErrorHandling("tags.list", async () => {
 })
 
 export const POST = withApiErrorHandling("tags.create", async (req: NextRequest) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("tags.create")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { name, type, color, description } = await readJsonBody(req)
   if (!name || !type) return NextResponse.json({ error: "name and type are required" }, { status: 400 })

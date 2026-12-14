@@ -10,7 +10,7 @@ const { POST } = await import("./route")
 
 describe("POST /api/alerts/refresh", () => {
   beforeEach(() => {
-    auth.mockResolvedValue({ user: { id: "u1", email: "op@example.com" } })
+    auth.mockResolvedValue({ user: { id: "u1", email: "op@example.com", role: "operator" } })
     runRefresh.mockReset()
     refreshRunningSince.mockReset()
   })

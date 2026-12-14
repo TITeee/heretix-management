@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { Plus, Pencil, Trash2 } from "lucide-react"
 import { PASSWORD_MIN_LENGTH } from "@/lib/password"
+import { ROLE_LABELS, type Role } from "@/lib/permissions"
 
 type User = {
   id: string
@@ -227,11 +228,12 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                 disabled={editingUser?.id === currentUserId}
               >
                 <SelectTrigger>
-                  <SelectValue>{form.role === "admin" ? "Admin" : "Operator"}</SelectValue>
+                  <SelectValue>{ROLE_LABELS[form.role as Role] ?? form.role}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="admin">Admin</SelectItem>
                   <SelectItem value="operator">Operator</SelectItem>
+                  <SelectItem value="viewer">Viewer (read only)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

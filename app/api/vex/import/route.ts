@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { parsePURL } from "@/lib/purl"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
@@ -18,8 +19,9 @@ type VexEntry = {
 }
 
 export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("vex.import")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   // Required: a VEX statement is a judgment about a product's deployment, not a
   // fact about a package+version in the abstract — of the nine CycloneDX

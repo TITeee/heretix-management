@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { validateCsvRows, type RawCsvRow, type CsvImportRow } from "@/lib/csv-import"
@@ -125,8 +126,9 @@ async function runImport(rawRows: RawCsvRow[], updateExisting: boolean, commit: 
 export const POST = withApiErrorHandling("assets.importCsv", async (req: NextRequest) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("assets.importCsv")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { rows, commit, updateExisting } = await readJsonBody(req, importBodyMaxBytes())
   if (!Array.isArray(rows) || rows.length === 0) {

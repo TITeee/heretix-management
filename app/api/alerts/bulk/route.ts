@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { createAuditLog } from "@/lib/audit"
 import { parseAlertQuery } from "@/lib/alerts/query-params"
@@ -28,8 +29,9 @@ const CHUNK = 5_000
  * as a scan or another user may have changed it since.
  */
 export const POST = withApiErrorHandling("alerts.bulk", async (req: NextRequest) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("alerts.bulk")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const body = await readJsonBody(req, BULK_BODY_MAX_BYTES)
   const { status } = body

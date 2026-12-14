@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
@@ -35,8 +36,9 @@ export const GET = withApiErrorHandling("assets.scanAll.status", async () => {
 export const POST = withApiErrorHandling("assets.scanAll.start", async () => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("assets.scanAll.start")
+  if ("response" in gate) return gate.response
+  const { session } = gate
   if (scanAllStatus().running) {
     return NextResponse.json({ error: "A scan of all assets is already running." }, { status: 409 })
   }

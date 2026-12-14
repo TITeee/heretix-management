@@ -6,6 +6,7 @@ import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { passwordProblem } from "@/lib/password"
+import { isRole } from "@/lib/permissions"
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -18,7 +19,7 @@ export const PATCH = withApiErrorHandling("users.update", async (req: NextReques
   const body = await readJsonBody(req)
   const { email, password, name, role } = body
 
-  if (role && !["admin", "operator"].includes(role)) {
+  if (role && !isRole(role)) {
     return NextResponse.json({ error: "Invalid role" }, { status: 400 })
   }
   if (password) {

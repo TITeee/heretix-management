@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { createAuditLog } from "@/lib/audit"
 import { noFixWhere } from "@/lib/remediation-data"
@@ -28,8 +29,9 @@ export const POST = withApiErrorHandling("assets.remediation.accept", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("assets.remediation.accept")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { id: assetId } = await params
   const body = await readJsonBody(req)

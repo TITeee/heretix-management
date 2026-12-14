@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
+import { requireWriter } from "@/lib/write-auth"
 import { isIgnoreReason, IGNORE_REASONS, REASON_REQUIRES_JUSTIFICATION } from "@/lib/vex"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
@@ -22,8 +23,9 @@ export const PATCH = withApiErrorHandling("alerts.update", async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) => {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const gate = await requireWriter("alerts.update")
+  if ("response" in gate) return gate.response
+  const { session } = gate
 
   const { id } = await params
   const body = await readJsonBody(req)

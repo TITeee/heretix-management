@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { logger } from "@/lib/logger"
 import { clientIp } from "@/lib/client-ip"
+import { createAuditLog } from "@/lib/audit"
+import { canWrite } from "@/lib/permissions"
 import { isTokenAuthRateLimited, recordTokenAuthFailure } from "@/lib/rate-limit"
 import { TOKEN_PREFIX, hashApiToken, isApiTokenScope, type Actor, type ApiTokenScope } from "@/lib/api-token"
 
@@ -28,6 +30,17 @@ export async function authenticate(
   if (!header?.toLowerCase().startsWith("bearer ")) {
     const session = await auth()
     if (!session) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) }
+    // Every route that takes a token changes something (an import, a scan), which a read-only role may not.
+    if (!canWrite(session.user.role)) {
+      await createAuditLog({
+        userId: session.user.id,
+        userEmail: session.user.email,
+        action: "access_denied",
+        target: req.nextUrl.pathname,
+        detail: `role: ${session.user.role}`,
+      })
+      return { response: NextResponse.json({ error: "Forbidden: your role can only read" }, { status: 403 }) }
+    }
     return { actor: { via: "session", userId: session.user.id, userEmail: session.user.email } }
   }
 
