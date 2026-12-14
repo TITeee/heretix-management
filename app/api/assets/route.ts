@@ -8,7 +8,7 @@ import { carryForwardAlerts } from "@/lib/alerts"
 import { PURL_TYPE_MAP } from "@/lib/purl"
 import { convertCycloneDXToInventory } from "@/lib/cyclonedx"
 import { withApiErrorHandling } from "@/lib/api-handler"
-import { assetChangeDenied } from "@/lib/team-access"
+import { assetChangeDenied, newAssetTeam } from "@/lib/team-access"
 import { authenticate } from "@/lib/api-auth"
 import { auditIdentity, type ApiTokenScope } from "@/lib/api-token"
 import { scanAsset } from "@/lib/scan"
@@ -82,8 +82,11 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
     if (existing) {
       return NextResponse.json({ error: "Hostname already exists" }, { status: 409 })
     }
+    const team = await newAssetTeam(actor, body.teamId)
+    if ("response" in team) return team.response
     const asset = await prisma.asset.create({
       data: {
+        teamId: team.teamId,
         name: name ?? simpleHostname,
         hostname: simpleHostname,
         assetType: simpleAssetType === "docker_image" ? "docker_image" : "host",
@@ -312,6 +315,8 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
   }
 
   // New asset
+  const newTeam = await newAssetTeam(actor, body.teamId)
+  if ("response" in newTeam) return newTeam.response
   const asset = await prisma.asset.create({
     data: {
       name: name ?? hostname,
@@ -323,8 +328,8 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       scannedAt: inventory.scannedAt ? new Date(inventory.scannedAt) : null,
       sbomTool: inventory.sbomTool ?? null,
       packages: { create: incomingPackages },
-      // A token of a team imports into that team.
-      ...(actor.via === "token" && actor.teamId && { teamId: actor.teamId }),
+      // A token of a team imports into that team; a person picks one of their teams, or none.
+      teamId: newTeam.teamId,
     },
   })
 

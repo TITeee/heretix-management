@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -146,9 +147,15 @@ export function TeamsClient() {
             )}
             {teams.map((team) => (
               <tr key={team.id} className="border-b last:border-0">
-                <td className="px-4 py-3 font-medium">{team.name}</td>
+                <td className="px-4 py-3 font-medium">
+                  <Link href={`/teams/${team.id}`} className="hover:underline">{team.name}</Link>
+                </td>
                 <td className="px-4 py-3 text-muted-foreground">{team.description || "-"}</td>
-                <td className="px-4 py-3">{team.memberCount}</td>
+                <td className="px-4 py-3">
+                  {team.memberCount > 0
+                    ? team.memberCount
+                    : <span className="text-amber-700 dark:text-amber-400" title="Only admins can change this team's assets">None: only admins can change its assets</span>}
+                </td>
                 <td className="px-4 py-3">{team.assetCount}</td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex justify-end gap-1">
@@ -200,6 +207,11 @@ export function TeamsClient() {
                   </label>
                 ))}
               </div>
+              {form.memberIds.size === 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  With no members, only admins can change this team&apos;s assets.
+                </p>
+              )}
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>

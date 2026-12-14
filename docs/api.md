@@ -11,8 +11,8 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/assets` | List assets (`?search=` on name/hostname, `?limit=`) |
-| POST | `/api/assets` | Create or update an asset from a CycloneDX SBOM (incremental import; anything but a CycloneDX SBOM, such as the old heretix-cli `inventory.json`, gets a 400). `name` sets the display name, which a re-import without one keeps; `hostname` (body, or `?hostname=` for a raw SBOM body) overrides the file's hostname; `dryRun: true` previews the match; `?scan=true` scans after importing. **Token**: `import` scope (plus `scan` for `?scan=true`) |
-| POST | `/api/assets/import-csv` | Register assets and Advisory packages from parsed CSV rows; `commit: false` previews |
+| POST | `/api/assets` | Create or update an asset from a CycloneDX SBOM (incremental import; anything but a CycloneDX SBOM, such as the old heretix-cli `inventory.json`, gets a 400). `name` sets the display name, which a re-import without one keeps; `hostname` (body, or `?hostname=` for a raw SBOM body) overrides the file's hostname; `dryRun: true` previews the match; `?scan=true` scans after importing; `teamId` puts a new asset in a team (one of your own; an admin, any; a token with a team always uses its own). **Token**: `import` scope (plus `scan` for `?scan=true`) |
+| POST | `/api/assets/import-csv` | Register assets and Advisory packages from parsed CSV rows; `commit: false` previews; `teamId` puts the new assets in a team, as above |
 | GET | `/api/assets/[id]` | Asset detail |
 | PATCH | `/api/assets/[id]` | Update `name`, `hostname` (unique), and `assetType` (manually registered assets). OS fields come from imports and are not editable. Audited |
 | DELETE | `/api/assets/[id]` | Delete an asset |
@@ -112,4 +112,5 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | GET | `/api/teams` | List teams with member and asset counts (every signed-in user; `memberIds` for an admin only) |
 | POST | `/api/teams` | Create a team: `name`, optional `description`, `memberIds` (*admin*) |
 | PATCH | `/api/teams/[id]` | Rename, change the description, or replace the members with `memberIds` (*admin*) |
+| POST | `/api/teams/[id]/assets` | `{ "action": "add" \| "remove", "assetIds": [...] }`. Adding moves an asset from its team; removing leaves it with no team (*admin*) |
 | DELETE | `/api/teams/[id]` | Delete a team; its assets are left with no team. `409` with `tokens` (their names) while an API token of the team still works (*admin*) |

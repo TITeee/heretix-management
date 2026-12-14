@@ -1,5 +1,6 @@
 "use client"
 
+import { TeamPicker } from "@/components/access/team-picker"
 import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -66,6 +67,7 @@ function ImportSbomForm() {
   const targetAssetId = useSearchParams().get("assetId")
   const [target, setTarget] = useState<TargetAsset | null>(null)
   const [name, setName] = useState("")
+  const [teamId, setTeamId] = useState<string | null>(null)
   const [hostname, setHostname] = useState("")
   const [fileHostname, setFileHostname] = useState("")
   const [file, setFile] = useState<File | null>(null)
@@ -130,7 +132,7 @@ function ImportSbomForm() {
     const res = await fetch("/api/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: displayNameFor(existingName), hostname: resolvedHostname, inventory }),
+      body: JSON.stringify({ name: displayNameFor(existingName), hostname: resolvedHostname, inventory, teamId }),
     })
 
     if (!res.ok) {
@@ -298,6 +300,8 @@ function ImportSbomForm() {
                   : "Shown in lists. Not used for matching; defaults to the hostname (an existing asset keeps its name)."}
               </p>
             </div>
+            {/* Updating a chosen asset keeps its team; only a new asset gets one. */}
+            {!target && <TeamPicker value={teamId} onChange={setTeamId} />}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2">
               <Button type="submit" disabled={loading || !inventory || (!!targetAssetId && !target)}>

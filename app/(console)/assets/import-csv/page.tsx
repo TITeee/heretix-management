@@ -1,5 +1,6 @@
 "use client"
 
+import { TeamPicker } from "@/components/access/team-picker"
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Papa from "papaparse"
@@ -49,6 +50,7 @@ export default function ImportCsvPage() {
   const [fileName, setFileName] = useState("")
   const [results, setResults] = useState<RowResult[]>([])
   const [updateExisting, setUpdateExisting] = useState(false)
+  const [teamId, setTeamId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -111,7 +113,7 @@ export default function ImportCsvPage() {
       const res = await fetch("/api/assets/import-csv", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows, commit: true, updateExisting }),
+        body: JSON.stringify({ rows, commit: true, updateExisting, teamId }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -226,6 +228,8 @@ export default function ImportCsvPage() {
               Update existing assets (add this package to an asset that already has this hostname,
               instead of skipping it)
             </label>
+
+            <TeamPicker value={teamId} onChange={setTeamId} />
 
             <ResultsTable results={results} />
 

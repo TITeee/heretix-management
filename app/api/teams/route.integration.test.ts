@@ -5,6 +5,7 @@ import { resetDb } from "@/lib/test-utils/db"
 import { GET, POST } from "./route"
 import { PATCH, DELETE } from "./[id]/route"
 import { PATCH as patchAsset } from "../assets/[id]/route"
+import { POST as teamAssets } from "./[id]/assets/route"
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 import { auth } from "@/lib/auth"
@@ -97,5 +98,27 @@ describe("/api/teams", () => {
     expect((await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })).teamId).toBe(team.id)
     expect((await patch({ teamId: null })).status).toBe(200)
     expect((await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })).teamId).toBeNull()
+  })
+
+  it("puts several assets in a team, moving them from another, and takes them out; an admin only", async () => {
+    const [web, db] = [await prisma.team.create({ data: { name: "Web" } }), await prisma.team.create({ data: { name: "DB" } })]
+    const mk = (name: string, teamId: string | null) =>
+      prisma.asset.create({ data: { name, hostname: name, osId: "x", osVersionId: "1", osName: "X", teamId } })
+    const [free, moved, other] = [await mk("free", null), await mk("moved", db.id), await mk("other", db.id)]
+    const post = (body: unknown) => teamAssets(req("POST", body), ctx(web.id))
+    const teamOf = async (id: string) => (await prisma.asset.findUniqueOrThrow({ where: { id } })).teamId
+
+    expect((await post({ action: "add", assetIds: [free.id, moved.id] })).status).toBe(200)
+    expect([await teamOf(free.id), await teamOf(moved.id), await teamOf(other.id)]).toEqual([web.id, web.id, db.id])
+    // Taking out touches only this team's assets.
+    expect(await (await post({ action: "remove", assetIds: [moved.id, other.id] })).json()).toEqual({ changed: 1 })
+    expect([await teamOf(moved.id), await teamOf(other.id)]).toEqual([null, db.id])
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { action: "team_assets_changed" }, orderBy: { createdAt: "desc" } })).detail).toBe("removed: 1")
+
+    expect((await post({ action: "move", assetIds: [free.id] })).status).toBe(400)
+    expect((await teamAssets(req("POST", { action: "add", assetIds: [free.id] }), ctx("missing"))).status).toBe(404)
+    as("operator")
+    expect((await post({ action: "remove", assetIds: [free.id] })).status).toBe(403)
+    expect(await teamOf(free.id)).toBe(web.id)
   })
 })

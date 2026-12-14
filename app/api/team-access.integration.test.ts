@@ -13,6 +13,7 @@ import { POST as scan } from "./assets/[id]/scan/route"
 import { POST as createTag } from "./tags/route"
 import { POST as assetTags } from "./assets/[id]/tags/route"
 import { DELETE as deleteTeam } from "./teams/[id]/route"
+import { POST as importCsv } from "./assets/import-csv/route"
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 vi.mock("@/lib/heretix-api", async () => {
@@ -42,8 +43,8 @@ async function makeAsset(name: string, teamId: string | null) {
 describe("team-based write control", () => {
   beforeEach(async () => {
     await resetDb()
-    for (const id of ["opA", "opB", "adm", "view"]) {
-      await prisma.user.create({ data: { id, email: `${id}@example.com`, password: "x" } })
+    for (const [id, role] of [["opA", "operator"], ["opB", "operator"], ["adm", "admin"], ["view", "viewer"]]) {
+      await prisma.user.create({ data: { id, email: `${id}@example.com`, password: "x", role } })
     }
     teamA = (await prisma.team.create({ data: { name: "A", members: { create: [{ userId: "opA" }] } } })).id
     teamB = (await prisma.team.create({ data: { name: "B", members: { create: [{ userId: "opB" }] } } })).id
@@ -104,6 +105,28 @@ describe("team-based write control", () => {
     expect((await tagAssets(json("/x", "POST", { action: "add", assetIds: [assetB] }), ctx(tag.id))).status).toBe(204)
   })
 
+  it("lets a person create an asset in one of their teams, or in none; an admin in any", async () => {
+    const manual = (hostname: string, teamId?: string | null) => importAsset(json("/api/assets", "POST", { hostname, teamId }))
+    const teamOf = async (hostname: string) => (await prisma.asset.findFirstOrThrow({ where: { hostname } })).teamId
+    as("opA", "operator")
+    expect((await manual("m1", teamA)).status).toBe(201)
+    expect(await teamOf("m1")).toBe(teamA)
+    expect((await manual("m2")).status).toBe(201)
+    expect(await teamOf("m2")).toBeNull()
+    expect((await manual("m3", teamB)).status).toBe(403)
+    expect((await manual("m4", "unknown")).status).toBe(400)
+    expect(await prisma.asset.count({ where: { hostname: { in: ["m3", "m4"] } } })).toBe(0)
+    const csv = await importCsv(json("/x", "POST", {
+      rows: [{ name: "fw", hostname: "fw", asset_type: "host", vendor: "fortinet", product: "FortiOS", version: "7.2.0", tags: "" }],
+      commit: true, teamId: teamA,
+    }))
+    expect(csv.status).toBe(200)
+    expect(await teamOf("fw")).toBe(teamA)
+    as("adm", "admin")
+    expect((await manual("m5", teamB)).status).toBe(201)
+    expect(await teamOf("m5")).toBe(teamB)
+  })
+
   describe("an API token with a team", () => {
     const sbom = (host: string) => ({
       bomFormat: "CycloneDX",
@@ -126,6 +149,12 @@ describe("team-based write control", () => {
       expect((await importAsset(json("/api/assets", "POST", sbom("free"), headers))).status).toBe(200)
       expect((await importAsset(json("/api/assets", "POST", sbom("b"), headers))).status).toBe(403)
       expect(await prisma.package.count({ where: { assetId: assetB } })).toBe(0)
+    })
+
+    it("creates in its own team whatever the request names", async () => {
+      const headers = await token(teamA)
+      expect((await importAsset(json("/api/assets", "POST", { inventory: undefined, ...sbom("picked"), teamId: teamB }, headers))).status).toBe(201)
+      expect((await prisma.asset.findFirstOrThrow({ where: { hostname: "picked" } })).teamId).toBe(teamA)
     })
 
     it("scans only its team's assets, and a token with no team scans any", async () => {

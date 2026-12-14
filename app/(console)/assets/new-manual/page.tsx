@@ -1,5 +1,6 @@
 "use client"
 
+import { TeamPicker } from "@/components/access/team-picker"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -31,6 +32,7 @@ export default function NewManualAssetPage() {
   const [name, setName] = useState("")
   const [hostname, setHostname] = useState("")
   const [assetType, setAssetType] = useState<"host" | "docker_image">("host")
+  const [teamId, setTeamId] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
@@ -44,7 +46,7 @@ export default function NewManualAssetPage() {
       const res = await fetch("/api/assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, hostname, assetType }),
+        body: JSON.stringify({ name, hostname, assetType, teamId }),
       })
 
       if (!res.ok) {
@@ -114,6 +116,8 @@ export default function NewManualAssetPage() {
                 </SelectContent>
               </Select>
             </div>
+
+            <TeamPicker value={teamId} onChange={setTeamId} />
 
             {error && <p className="text-sm text-destructive">{error}</p>}
 

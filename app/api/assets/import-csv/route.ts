@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { requireWriter } from "@/lib/write-auth"
-import { requireAssetWriter } from "@/lib/team-access"
+import { newAssetTeam, requireAssetWriter } from "@/lib/team-access"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { validateCsvRows, type RawCsvRow, type CsvImportRow } from "@/lib/csv-import"
@@ -22,7 +22,8 @@ async function planGroup(
   hostname: string,
   rows: { line: number; row: CsvImportRow }[],
   updateExisting: boolean,
-  commit: boolean
+  commit: boolean,
+  teamId: string | null,
 ): Promise<RowResult[]> {
   const existingAsset = await db.asset.findFirst({ where: { hostname } })
 
@@ -40,6 +41,7 @@ async function planGroup(
           data: {
             name: rows[0].row.name, hostname, assetType: rows[0].row.assetType,
             osId: "manual", osVersionId: "manual", osName: "Manual Asset",
+            teamId,
           },
         })).id
       : "preview" // never persisted or dereferenced in preview mode
@@ -86,7 +88,7 @@ async function planGroup(
   return results
 }
 
-async function runImport(rawRows: RawCsvRow[], updateExisting: boolean, commit: boolean): Promise<RowResult[]> {
+async function runImport(rawRows: RawCsvRow[], updateExisting: boolean, commit: boolean, teamId: string | null): Promise<RowResult[]> {
   const assetTags = await prisma.tag.findMany({ where: { type: "asset" }, select: { name: true } })
   const existingAssetTagNames = new Set(assetTags.map((t) => t.name.toLowerCase()))
 
@@ -107,7 +109,7 @@ async function runImport(rawRows: RawCsvRow[], updateExisting: boolean, commit: 
   const run = async (db: Prisma.TransactionClient) => {
     const rowResults: RowResult[] = []
     for (const [hostname, rows] of groups) {
-      rowResults.push(...await planGroup(db, hostname, rows, updateExisting, commit))
+      rowResults.push(...await planGroup(db, hostname, rows, updateExisting, commit, teamId))
     }
     return rowResults
   }
@@ -131,7 +133,7 @@ export const POST = withApiErrorHandling("assets.importCsv", async (req: NextReq
   if ("response" in gate) return gate.response
   const { session } = gate
 
-  const { rows, commit, updateExisting } = await readJsonBody(req, importBodyMaxBytes())
+  const { rows, commit, updateExisting, teamId: requestedTeam } = await readJsonBody(req, importBodyMaxBytes())
   if (!Array.isArray(rows) || rows.length === 0) {
     return NextResponse.json({ error: "rows must be a non-empty array" }, { status: 400 })
   }
@@ -148,7 +150,11 @@ export const POST = withApiErrorHandling("assets.importCsv", async (req: NextReq
     if ("response" in teamGate) return teamGate.response
   }
 
-  const results = await runImport(rows as RawCsvRow[], !!updateExisting, !!commit)
+  // The team the new assets are created in (an existing asset keeps its own).
+  const team = await newAssetTeam({ via: "session", userId: session.user.id, userEmail: session.user.email }, requestedTeam)
+  if ("response" in team) return team.response
+
+  const results = await runImport(rows as RawCsvRow[], !!updateExisting, !!commit, team.teamId)
 
   if (commit) {
     const created = results.filter((r) => r.status === "create").length

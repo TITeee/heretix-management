@@ -33,6 +33,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   team_created: "Team Created",
   team_updated: "Team Updated",
   team_deleted: "Team Deleted",
+  team_assets_changed: "Team Assets Changed",
 }
 
 export function auditActionLabel(action: string): string {

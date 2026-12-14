@@ -128,3 +128,24 @@ export async function assetChangeDenied(
     { status: 403 },
   )
 }
+
+/**
+ * The team a new asset is created in, from a request's `teamId`, or the 400/403 to send. A token
+ * with a team always creates in its team (the request cannot pick another); a token with none,
+ * in none. A session user picks one of their own teams (an admin, any team), or none.
+ */
+export async function newAssetTeam(actor: Actor, requested: unknown): Promise<{ teamId: string | null } | { response: NextResponse }> {
+  if (actor.via === "token") return { teamId: actor.teamId }
+  if (requested === undefined || requested === null || requested === "") return { teamId: null }
+  if (typeof requested !== "string" || !(await prisma.team.findUnique({ where: { id: requested }, select: { id: true } }))) {
+    return { response: NextResponse.json({ error: "Unknown team" }, { status: 400 }) }
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: actor.userId },
+    select: { role: true, teams: { where: { teamId: requested }, select: { teamId: true } } },
+  })
+  if (!user || !canEditAsset(user.role, user.teams.map((t) => t.teamId), requested)) {
+    return { response: NextResponse.json({ error: "Forbidden: you can only create assets in your own teams" }, { status: 403 }) }
+  }
+  return { teamId: requested }
+}
