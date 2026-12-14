@@ -26,7 +26,7 @@ export const GET = withApiErrorHandling("alerts.events", async (req: NextRequest
             externalId: true,
             packageName: true,
             packageVersion: true,
-            asset: { select: { id: true, name: true, hostname: true } },
+            asset: { select: { id: true, name: true, hostname: true, teamId: true } },
           },
         },
       },

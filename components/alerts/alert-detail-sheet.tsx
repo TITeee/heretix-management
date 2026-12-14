@@ -1,5 +1,7 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
+import { useWriteMode } from "@/components/access/write-gate"
 import React, { useEffect, useRef, useState } from "react"
 import { VulnDetail, DetailSkeleton, NvdTab, OsvTab, AdvisoryTab, CnaTab, AffectedModules, SeverityBadge, Workarounds, hasCnaData } from "@/components/alerts/vuln-detail-tabs"
 import { Badge } from "@/components/ui/badge"
@@ -78,7 +80,8 @@ export type SheetAlert = {
   detectedAt: Date
   dueDate: Date | null
   resolvedAt: Date | null
-  asset: { id: string; name: string; hostname: string }
+  // The asset's team decides who may change the alert (lib/permissions.ts canEditAsset).
+  asset: { id: string; name: string; hostname: string; teamId?: string | null }
 }
 
 export const VEX_JUSTIFICATION_LABELS: Record<string, string> = {
@@ -637,7 +640,7 @@ function AlertTimelineTab({ alertId, open, refreshKey }: { alertId: string; open
 
 type ChatMsg = { id: string; role: string; content: string; createdAt: string }
 
-function AlertAiChatTab({ alertId, open, aiEnabled }: { alertId: string; open: boolean; aiEnabled: boolean }) {
+function AlertAiChatTab({ alertId, open, aiEnabled, locked }: { alertId: string; open: boolean; aiEnabled: boolean; locked: boolean }) {
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [loading, setLoading] = useState(false)
   const [sending, setSending] = useState(false)
@@ -773,7 +776,7 @@ function AlertAiChatTab({ alertId, open, aiEnabled }: { alertId: string; open: b
           <div className="flex flex-col items-center justify-center h-32 gap-3 text-muted-foreground">
             <Sparkles className="h-6 w-6" />
             <p className="text-sm">No analysis yet.</p>
-            <Button size="sm" onClick={() => setConfirming(true)}>Analyze with AI</Button>
+            <Button size="sm" onClick={() => setConfirming(true)} disabled={locked}>Analyze with AI</Button>
           </div>
         )}
         {messages.map((m) => (
@@ -791,7 +794,7 @@ function AlertAiChatTab({ alertId, open, aiEnabled }: { alertId: string; open: b
         <div ref={bottomRef} />
       </div>
       {error && <p className="text-sm text-destructive mt-2">{error}</p>}
-      <div className="flex items-end gap-2 pt-3 mt-2 border-t">
+      <fieldset disabled={locked} className="flex items-end gap-2 pt-3 mt-2 border-t">
         <Textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -806,11 +809,11 @@ function AlertAiChatTab({ alertId, open, aiEnabled }: { alertId: string; open: b
           rows={1}
         />
         <Button onClick={handleSend} disabled={sending || !input.trim()}>Send</Button>
-      </div>
+      </fieldset>
       <div className="flex items-center justify-between mt-1.5">
         <p className="text-[11px] text-muted-foreground">AI-generated: verify before relying on it.</p>
         {messages.length > 0 && (
-          <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] text-muted-foreground" onClick={() => setClearing(true)} disabled={sending}>
+          <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] text-muted-foreground" onClick={() => setClearing(true)} disabled={sending || locked}>
             Clear conversation
           </Button>
         )}
@@ -837,6 +840,14 @@ export function AlertDetailSheet({
   onStatusChange: (alertId: string, status: string) => void
 }) {
   const router = useRouter()
+  // Who may change this alert: the asset page says so for its own alerts; elsewhere the asset's team decides.
+  // A viewer and an operator of another team see the controls disabled (the status and notes still read).
+  const access = useAccess()
+  const pageWrite = useWriteMode()
+  const locked = pageWrite ? pageWrite.mode !== "edit" : !access.canEditAsset(alert?.asset.teamId)
+  const lockReason = !access.canWrite
+    ? undefined
+    : pageWrite?.reason ?? "This alert is on an asset of a team you are not in. You can read it; its team and admins make the changes."
   const [status, setStatus] = useState(alert?.status ?? "open")
   const [notes, setNotes] = useState(alert?.notes ?? "")
   const [vexJustification, setVexJustification] = useState(alert?.vexJustification ?? "")
@@ -1378,7 +1389,8 @@ export function AlertDetailSheet({
             {/* Management */}
             <section className="space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Management</h3>
-              <div className="space-y-4">
+              {locked && lockReason && <p className="text-sm text-amber-700 dark:text-amber-400">{lockReason}</p>}
+              <fieldset disabled={locked} className="space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="w-28 text-sm text-muted-foreground shrink-0">Status</span>
                   <Select value={status} onValueChange={onStatusChange} disabled={savingStatus}>
@@ -1535,7 +1547,7 @@ export function AlertDetailSheet({
                     </Button>
                   </div>
                 </div>
-              </div>
+              </fieldset>
             </section>
           </TabsContent>
 
@@ -1574,7 +1586,7 @@ export function AlertDetailSheet({
 
           {aiEnabled && (
             <TabsContent value="ai" className="flex-1 flex flex-col min-h-0 px-6 py-4">
-              <AlertAiChatTab alertId={alert.id} open={open} aiEnabled={aiEnabled} />
+              <AlertAiChatTab alertId={alert.id} open={open} aiEnabled={aiEnabled} locked={locked} />
             </TabsContent>
           )}
         </Tabs>

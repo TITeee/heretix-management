@@ -14,6 +14,7 @@ import {
 import { Pencil, Trash2, Plus } from "lucide-react"
 import { TagKindIcon } from "@/components/tags/tag-badge"
 import { SEVERITY_COLORS } from "@/lib/severity"
+import { useAccess } from "@/components/access/access-provider"
 
 type Tag = {
   id: string
@@ -161,6 +162,8 @@ export function TagsClient({ tags: initialTags }: { tags: Tag[] }) {
   const [tags, setTags] = useState(initialTags)
   const [addOpen, setAddOpen] = useState(false)
   const [editTag, setEditTag] = useState<Tag | null>(null)
+  // Tags are managed by an admin; everyone else reads them here.
+  const { isAdmin } = useAccess()
 
   useEffect(() => { setTags(initialTags) }, [initialTags])
 
@@ -170,9 +173,11 @@ export function TagsClient({ tags: initialTags }: { tags: Tag[] }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Tags</h1>
-        <Button size="sm" onClick={() => setAddOpen(true)}>
-          <Plus className="h-4 w-4 mr-1" /> Add Tag
-        </Button>
+        {isAdmin && (
+          <Button size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4 mr-1" /> Add Tag
+          </Button>
+        )}
       </div>
 
       <div className="rounded-lg border">
@@ -233,7 +238,7 @@ export function TagsClient({ tags: initialTags }: { tags: Tag[] }) {
                 <td className="px-4 py-3 text-muted-foreground">{tag.description ?? ""}</td>
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1 justify-end" onClick={e => e.stopPropagation()}>
-                    {!tag.isDefault && (
+                    {isAdmin && !tag.isDefault && (
                       <>
                         <Button variant="ghost" size="icon-sm" onClick={() => setEditTag(tag)}>
                           <Pencil className="h-4 w-4" />

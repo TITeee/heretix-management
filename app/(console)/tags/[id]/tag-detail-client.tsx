@@ -16,6 +16,7 @@ import { Trash2 } from "lucide-react"
 import { SeverityCountBadges } from "@/components/alerts/severity-count-badges"
 import { emptySeverityCounts, type SeverityCounts } from "@/lib/severity"
 import { AddItemsPopover, type AddItemsSource } from "./add-items-popover"
+import { useAccess } from "@/components/access/access-provider"
 import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
 import { countUnitNote, type CountUnit } from "@/lib/count-unit"
 
@@ -121,6 +122,8 @@ async function postTagMembers(url: string, body: Record<string, unknown>) {
 
 export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: CountUnit }) {
   const router = useRouter()
+  // Putting assets or packages under a tag here is an admin's (an operator tags an asset on its page).
+  const { isAdmin } = useAccess()
   // The unit the counts are in (lib/count-unit.ts); changing it asks the server again.
   const [unit, setUnit] = useState<CountUnit>(initialUnit)
   const [tag, setTag] = useState<TagDetail | null>(null)
@@ -209,7 +212,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
       {tag.type === "asset" && (
         <div className="space-y-3">
           <h2 className="text-lg font-semibold">Assets ({tag.assetTags.length})</h2>
-          <AddItemsPopover
+          {isAdmin && <AddItemsPopover
             title="Add assets"
             noun="assets"
             source={assetSource}
@@ -218,7 +221,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
               await postTagMembers(`/api/tags/${tag.id}/assets`, { action: "add", assetIds })
               await load()
             }}
-          />
+          />}
           <div className="rounded-lg border">
             <table className="w-full text-sm">
               <thead>
@@ -249,7 +252,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
                       <SeverityCountBadges counts={tag.assetAlertSeverities[at.assetId] ?? emptySeverityCounts()} />
                     </td>
                     <td className="px-4 py-3">
-                      <div onClick={e => e.stopPropagation()}>
+                      {isAdmin && <div onClick={e => e.stopPropagation()}>
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -258,7 +261,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}
@@ -272,7 +275,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
       {tag.type === "package" && (
         <div className="space-y-3">
           <h2 className="text-lg font-semibold">Packages ({tag.packageTags.length})</h2>
-          <AddItemsPopover
+          {isAdmin && <AddItemsPopover
             title="Add packages"
             noun="packages"
             source={packageSource}
@@ -281,7 +284,7 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
               await postTagMembers(`/api/tags/${tag.id}/packages`, { action: "add", packageNames })
               await load()
             }}
-          />
+          />}
           <div className="rounded-lg border">
             <table className="w-full text-sm">
               <thead>
@@ -312,14 +315,16 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
                       <SeverityCountBadges counts={tag.packageAlertSeverities[pt.packageName] ?? emptySeverityCounts()} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={removingPkg === pt.packageName}
-                        onClick={() => removePackage(pt.packageName)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {isAdmin && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={removingPkg === pt.packageName}
+                          onClick={() => removePackage(pt.packageName)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

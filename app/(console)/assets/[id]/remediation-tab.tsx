@@ -1,5 +1,6 @@
 "use client"
 
+import { WriteGate } from "@/components/access/write-gate"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronDown, ChevronRight, Download } from "lucide-react"
@@ -407,7 +408,7 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
             <span className="w-16 text-right text-sm tabular-nums">{shown.count} {shown.count === 1 ? "alert" : "alerts"}</span>
           </div>
         </button>
-        <Button size="sm" onClick={() => setAccepting(true)}>Accept</Button>
+        <WriteGate><Button size="sm" onClick={() => setAccepting(true)}>Accept</Button></WriteGate>
       </div>
       {expanded && <FindingsNote g={group} />}
       {expanded && <AlertList assetId={assetId} section="noFix" groupKey={group.key} total={group.count} version={version} onSelect={onSelect} />}

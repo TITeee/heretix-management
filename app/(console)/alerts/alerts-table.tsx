@@ -1,5 +1,6 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/data-table/data-table"
@@ -36,19 +37,23 @@ import { alertJsonRecord, exportFilename } from "@/lib/alerts/export-format"
 
 export type { Alert }
 
-function StatusSelect({ alertIds, currentStatus, onStatusChange }: {
+function StatusSelect({ alertIds, teamIds, currentStatus, onStatusChange }: {
   // One id for a normal row, or every sibling's id when the row is a
   // collapsed source-package group — a grouped row must act on all of them,
   // the same way bulk actions and export already resolve through
   // _groupMembers, or changing status here would silently touch only the
   // representative alert while its siblings stay open.
   alertIds: string[]
+  // The teams of the rows' assets: the select is disabled unless the user may change them all.
+  teamIds: (string | null | undefined)[]
   currentStatus: string
   onStatusChange?: (id: string, status: string) => void
 }) {
   const router = useRouter()
   const [status, setStatus] = useState(currentStatus)
   const [loading, setLoading] = useState(false)
+  const access = useAccess()
+  const locked = !teamIds.every((t) => access.canEditAsset(t))
 
   async function onChange(value: string | null) {
     if (!value) return
@@ -67,8 +72,8 @@ function StatusSelect({ alertIds, currentStatus, onStatusChange }: {
   }
 
   return (
-    <Select value={status} onValueChange={onChange} disabled={loading}>
-      <SelectTrigger className="h-7 w-32 text-xs" style={statusSelectStyle(status)}>
+    <Select value={status} onValueChange={onChange} disabled={loading || locked}>
+      <SelectTrigger className="h-7 w-32 text-xs" style={statusSelectStyle(status)} title={locked && access.canWrite ? "On an asset of a team you are not in" : undefined}>
         <span className="flex items-center gap-1.5">
           <StatusIcon status={status} />
           <span className={statusColorClass(status)}>
@@ -436,6 +441,7 @@ export function buildColumns(onStatusChange: (id: string, status: string) => voi
         <StatusSelect
           key={row.original.status}
           alertIds={row.original._groupMembers?.map(m => m.id) ?? [row.original.id]}
+          teamIds={(row.original._groupMembers ?? [row.original]).map(m => m.asset?.teamId)}
           currentStatus={row.original.status}
           onStatusChange={onStatusChange}
         />

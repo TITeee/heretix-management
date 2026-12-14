@@ -1,5 +1,6 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -20,6 +21,7 @@ type AssetTagOption = { id: string; name: string; color: string | null; isDefaul
  * compare against. Ticking only stages the change; Apply sends it.
  */
 export function EditTagsPopover({ assetId, assignedIds }: { assetId: string; assignedIds: string[] }) {
+  const { isAdmin } = useAccess()
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [tags, setTags] = useState<AssetTagOption[] | null>(null)
@@ -100,7 +102,10 @@ export function EditTagsPopover({ assetId, assignedIds }: { assetId: string; ass
           {tags === null && <div className="px-2 py-4 text-center text-xs text-muted-foreground">Loading...</div>}
           {tags !== null && tags.length === 0 && !error && (
             <div className="px-2 py-4 text-center text-xs text-muted-foreground">
-              No asset tags yet. <Link href="/tags" className="underline hover:text-foreground">Create one</Link>
+              No asset tags yet.{" "}
+              {isAdmin
+                ? <Link href="/tags" className="underline hover:text-foreground">Create one</Link>
+                : "An admin creates them on the Tags page."}
             </div>
           )}
           {tags !== null && tags.length > 0 && shown.length === 0 && (

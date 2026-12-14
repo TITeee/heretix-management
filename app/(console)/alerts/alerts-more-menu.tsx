@@ -1,5 +1,6 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
 import React, { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -24,6 +25,8 @@ import { cn } from "@/lib/utils"
  * the old list.
  */
 export function AlertsMoreMenu({ hasVex, vexAssetId }: { hasVex: boolean; vexAssetId?: string }) {
+  // A viewer reads only: the refresh is not offered.
+  const { canWrite } = useAccess()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   // Refresh Metadata asks first, as Rescan All on the Assets page does.
@@ -73,7 +76,7 @@ export function AlertsMoreMenu({ hasVex, vexAssetId }: { hasVex: boolean; vexAss
           More
         </button>
         <div className="absolute left-0 top-full z-10 mt-1 hidden group-focus-within:flex group-hover:flex flex-col rounded-md border bg-popover shadow-md min-w-40">
-          <button
+          {canWrite && <button
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={loading}
@@ -81,7 +84,7 @@ export function AlertsMoreMenu({ hasVex, vexAssetId }: { hasVex: boolean; vexAss
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             {loading ? "Updating..." : "Refresh Metadata"}
-          </button>
+          </button>}
           <Link href="/alerts/activity" className="flex items-center gap-1.5 px-3 py-2 text-sm text-left hover:bg-accent">
             <Activity className="h-4 w-4" />
             Activity

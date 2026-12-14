@@ -52,7 +52,7 @@ export type Alert = {
   dueDate: Date | null
   updatedAt: Date
   resolvedAt: Date | null
-  asset: { id: string; name: string; hostname: string }
+  asset: { id: string; name: string; hostname: string; teamId?: string | null }
   tags: { id: string; name: string; color: string | null; isDefault?: boolean }[]
   // Display-only: set on the representative row of a source-package group
   // (e.g. binutils's eight binary packages sharing one CVE) so the table can

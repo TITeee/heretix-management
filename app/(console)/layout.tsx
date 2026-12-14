@@ -7,6 +7,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import Link from "next/link"
 import { areAutoScansPaused } from "@/lib/scan-pause"
 import { isDemoMode } from "@/lib/demo-mode"
+import { AccessProvider } from "@/components/access/access-provider"
 
 export default async function ConsoleLayout({
   children,
@@ -18,8 +19,9 @@ export default async function ConsoleLayout({
 
   const dbUser = await prisma.user.findUnique({
     where: { email: session.user.email },
-    select: { role: true },
+    select: { role: true, teams: { select: { teamId: true } } },
   })
+  const teamIds = dbUser?.teams.map((t) => t.teamId) ?? []
   const scansPaused = await areAutoScansPaused()
 
   return (
@@ -49,7 +51,9 @@ export default async function ConsoleLayout({
               : "An admin can resume them in Settings."}
           </div>
         )}
-        <main data-slot="console-main" className="flex-1 p-6">{children}</main>
+        <main data-slot="console-main" className="flex-1 p-6">
+          <AccessProvider role={dbUser?.role ?? ""} teamIds={teamIds}>{children}</AccessProvider>
+        </main>
       </SidebarInset>
     </SidebarProvider>
   )

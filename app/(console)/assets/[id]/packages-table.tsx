@@ -1,5 +1,6 @@
 "use client"
 
+import { WriteGate } from "@/components/access/write-gate"
 import { DataTable } from "@/components/data-table/data-table"
 import { summarizeUsedBy, usedByOptions } from "@/lib/used-by"
 import { DataTableFacetedFilter } from "@/components/data-table/data-table-faceted-filter"
@@ -772,10 +773,12 @@ function buildColumns(assetId: string, showFixSource: boolean): ColumnDef<Packag
       id: "actions",
       cell: ({ row }) =>
         row.original.source === "manual" ? (
-          <div className="flex items-center gap-1">
-            <EditButton assetId={assetId} pkg={row.original} />
-            <DeleteButton assetId={assetId} pkg={row.original} />
-          </div>
+          <WriteGate>
+            <div className="flex items-center gap-1">
+              <EditButton assetId={assetId} pkg={row.original} />
+              <DeleteButton assetId={assetId} pkg={row.original} />
+            </div>
+          </WriteGate>
         ) : null,
     },
   ]

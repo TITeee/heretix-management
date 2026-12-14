@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/db"
+import { auth } from "@/lib/auth"
+import { canWrite } from "@/lib/permissions"
+import { WriteGate } from "@/components/access/write-gate"
 import { emptySeverityCounts } from "@/lib/severity"
 import { activeSeverityByAsset } from "@/lib/dashboard-data"
 import { getScanStatuses } from "@/lib/scan-status"
@@ -64,6 +67,7 @@ export default async function AssetsPage() {
   // beside this page, so without this the build tried to prerender it and ran its queries
   // with no database (prisma:error in every image build).
   await connection()
+  const session = await auth()
   const unit = await readCountUnit()
   const assets = await getAssets(unit)
 
@@ -84,6 +88,8 @@ export default async function AssetsPage() {
       </div>
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Assets</h1>
+        {/* A viewer imports and scans nothing; the banner says why. */}
+        <WriteGate mode={canWrite(session?.user.role) ? "edit" : "hidden"}>
         <div className="flex gap-2">
           <RescanAllButton assetCount={assets.length} />
           <Link href="/assets/new-manual">
@@ -102,6 +108,7 @@ export default async function AssetsPage() {
             </Button>
           </Link>
         </div>
+        </WriteGate>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Info className="h-3.5 w-3.5 shrink-0" />

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { createAuditLog } from "@/lib/audit"
 import { requireWriter } from "@/lib/write-auth"
 import { auditIdentity, type Actor } from "@/lib/api-token"
+import { canEditAsset } from "@/lib/permissions"
 
 /**
  * Who may change an asset. An admin may change any. An operator may change the assets of the
@@ -17,8 +18,8 @@ export async function teamsClosedTo(session: Session): Promise<string[]> {
     prisma.team.findMany({ select: { id: true } }),
     prisma.teamMember.findMany({ where: { userId: session.user.id }, select: { teamId: true } }),
   ])
-  const own = new Set(mine.map((m) => m.teamId))
-  return teams.map((t) => t.id).filter((id) => !own.has(id))
+  const own = mine.map((m) => m.teamId)
+  return teams.map((t) => t.id).filter((id) => !canEditAsset(session.user.role, own, id))
 }
 
 /** The names of these teams, in order, for a refusal's message. */
@@ -114,7 +115,7 @@ export async function assetChangeDenied(
       where: { id: actor.userId },
       select: { role: true, teams: { where: { teamId: assetTeamId }, select: { teamId: true } } },
     })
-    allowed = !!user && (user.role === "admin" || user.teams.length > 0)
+    allowed = !!user && canEditAsset(user.role, user.teams.map((t) => t.teamId), assetTeamId)
   }
   if (allowed) return null
   const [team] = await teamNames([assetTeamId])

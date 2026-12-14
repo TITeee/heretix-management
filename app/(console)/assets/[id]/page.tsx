@@ -28,6 +28,9 @@ import { ScanHistoryModal } from "./scan-history-modal"
 import { PackageHistoryModal } from "./package-history-modal"
 import { DependencyGraphLoader } from "./dependency-graph-loader"
 import { RemediationTab } from "./remediation-tab"
+import { WriteGate, WriteModeProvider } from "@/components/access/write-gate"
+import { assetWriteMode } from "@/lib/write-mode"
+import { canWrite } from "@/lib/permissions"
 import { TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { UrlTabs } from "@/components/ui/url-tabs"
 import { buildAlertSummary, type AlertSummary } from "@/components/alerts/alert-summary-badges"
@@ -104,6 +107,8 @@ export default async function AssetDetailPage({
     },
   })
   if (!asset) notFound()
+  // Whether this user changes this asset: its controls are shown, locked with the reason, or hidden.
+  const write = await assetWriteMode(session?.user, asset)
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
 
   const openAlerts = await prisma.alert.count({
@@ -199,6 +204,7 @@ export default async function AssetDetailPage({
 
   return (
     <AlertViewProvider initial={await readCountUnit()}>
+    <WriteModeProvider mode={write.mode} reason={write.reason}>
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
       <Breadcrumb>
@@ -232,12 +238,15 @@ export default async function AssetDetailPage({
           {/* The hostname is what an import matches on, so it is always shown, even when it is also the name. */}
           <p className="mt-1 font-mono text-xs text-muted-foreground">{asset.hostname}</p>
           {asset.team && <p className="mt-1 text-xs text-muted-foreground">Team: <span className="font-medium text-foreground">{asset.team.name}</span></p>}
+          {write.mode === "locked" && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">{write.reason}</p>}
         </div>
         <div className="flex items-center gap-2">
-          <EditAssetDialog asset={{ id: asset.id, name: asset.name, hostname: asset.hostname, assetType: asset.assetType, isManual: asset.osId === "manual", teamId: asset.teamId }} teams={teams} />
-          <DeleteAssetButton assetId={asset.id} assetName={asset.name || asset.hostname} />
+          <WriteGate>
+            <EditAssetDialog asset={{ id: asset.id, name: asset.name, hostname: asset.hostname, assetType: asset.assetType, isManual: asset.osId === "manual", teamId: asset.teamId }} teams={teams} />
+            <DeleteAssetButton assetId={asset.id} assetName={asset.name || asset.hostname} />
+          </WriteGate>
           {/* A manually registered asset (network device, firewall) has no SBOM to update from. */}
-          {asset.osId !== "manual" && (
+          {asset.osId !== "manual" && write.mode === "edit" && (
             <Link href={`/assets/new?assetId=${id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               <FileJson className="h-4 w-4" />
               Update from SBOM
@@ -255,9 +264,10 @@ export default async function AssetDetailPage({
             <FileDown className="h-4 w-4" />
             Export VEX
           </a>
-          <ImportVexButton assetId={id} />
+          <WriteGate><ImportVexButton assetId={id} /></WriteGate>
           <OpenAlertsButton assetId={id} binary={openAlerts} source={sourceSummary.total} more={cutPackages.length > 0} />
-          <ScanButton assetId={id} />
+          {/* A scan only re-reads the asset: anyone who changes anything may start one. */}
+          {canWrite(session?.user.role) && <ScanButton assetId={id} />}
         </div>
       </div>
 
@@ -294,7 +304,7 @@ export default async function AssetDetailPage({
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
             <CardTitle className="text-sm text-muted-foreground">Tags</CardTitle>
-            <EditTagsPopover assetId={id} assignedIds={tags.map((t) => t.id)} />
+            <WriteGate><EditTagsPopover assetId={id} assignedIds={tags.map((t) => t.id)} /></WriteGate>
           </CardHeader>
           <CardContent>
             {tags.length === 0 ? (
@@ -455,7 +465,7 @@ export default async function AssetDetailPage({
             {asset.packageHistories.length > 0 && (
               <PackageHistoryModal entries={asset.packageHistories} />
             )}
-            <AddPackageDialog assetId={id} />
+            <WriteGate><AddPackageDialog assetId={id} /></WriteGate>
           </div>
         </div>
         {/* The tab content sits in a card, as on Settings, so it reads apart from the page. */}
@@ -475,6 +485,7 @@ export default async function AssetDetailPage({
         </TabsContent>
       </UrlTabs>
     </div>
+    </WriteModeProvider>
     </AlertViewProvider>
   )
 }

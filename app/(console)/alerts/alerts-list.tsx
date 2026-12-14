@@ -1,5 +1,6 @@
 "use client"
 
+import { useAccess } from "@/components/access/access-provider"
 import React, { useMemo, useState, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import type { SortingState } from "@tanstack/react-table"
@@ -63,6 +64,10 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
   const [selectedAlerts, setSelectedAlerts] = useState<Alert[]>([])
   const [bulkStatus, setBulkStatus] = useState("")
   const [bulkLoading, setBulkLoading] = useState(false)
+  const access = useAccess()
+  // Selected alerts the user may not change: the change would be refused as a whole, so say so first.
+  // For a whole filtered view only this page's rows are known here; the route judges the rest and names the teams.
+  const foreignSelected = selectedAlerts.filter((a) => !access.canEditAsset(a.asset?.teamId)).length
 
   function navigate(next: AlertQuery) {
     const search = alertQueryToSearchParams(next).toString()
@@ -311,7 +316,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
                 <a href={exportHref("json")} className="px-3 py-2 text-sm text-left hover:bg-accent rounded-b-md">JSON</a>
               </div>
             </div>
-            {(selectedAlerts.length > 0 || allMatching) && (
+            {access.canWrite && (selectedAlerts.length > 0 || allMatching) && (
               <>
                 <span className="text-sm text-muted-foreground">
                   {allMatching ? `All ${total.toLocaleString("en-US")} rows selected` : `${selectedAlerts.length} selected`}
@@ -345,7 +350,12 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
                     </TooltipProvider>
                   </SelectContent>
                 </Select>
-                <Button size="sm" onClick={handleBulkStatusChange} disabled={!bulkStatus || bulkLoading}>
+                {foreignSelected > 0 && (
+                  <span className="text-sm text-amber-700 dark:text-amber-400">
+                    {foreignSelected.toLocaleString("en-US")} of them {foreignSelected === 1 ? "is" : "are"} on assets of teams you are not in
+                  </span>
+                )}
+                <Button size="sm" onClick={handleBulkStatusChange} disabled={!bulkStatus || bulkLoading || foreignSelected > 0}>
                   {bulkLoading ? "Applying..." : "Apply"}
                 </Button>
               </>

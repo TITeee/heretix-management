@@ -291,7 +291,7 @@ async function loadRows(groups: string[][]): Promise<Alert[]> {
     include: {
       asset: {
         select: {
-          id: true, name: true, hostname: true,
+          id: true, name: true, hostname: true, teamId: true,
           assetTags: { include: { tag: { select: { id: true, name: true, color: true, isDefault: true } } } },
         },
       },
