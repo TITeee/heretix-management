@@ -26,7 +26,7 @@ export default async function ConsoleLayout({
 
   return (
     <SidebarProvider>
-      <AppSidebar userRole={dbUser?.role} />
+      <AppSidebar userRole={dbUser?.role} teamIds={teamIds} />
       <SidebarInset>
         <Topbar
           userName={session.user?.name}

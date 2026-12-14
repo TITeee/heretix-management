@@ -1,5 +1,6 @@
 "use client"
 
+import { isMyTeamsFilter } from "@/lib/alerts/my-teams"
 import { useAccess } from "@/components/access/access-provider"
 import React, { useMemo, useState, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
@@ -202,6 +203,14 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
     <div className="space-y-4">
       <AlertsMoreMenu hasVex={hasVex} vexAssetId={query.assetIds.length === 1 ? query.assetIds[0] : undefined} />
 
+      {isMyTeamsFilter(query.teamIds, access.teamIds) && (
+        <p className="text-sm text-muted-foreground">
+          Showing the alerts of your teams and of the assets with no team.{" "}
+          <button type="button" className="underline hover:text-foreground" onClick={() => setFilter("teamIds", new Set())}>
+            Show every team
+          </button>
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <DataTableFacetedFilter title="Asset" options={assetOptions} selected={new Set(query.assetIds)} onSelectedChange={(v) => setFilter("assetIds", v)} searchable />
         <DataTableFacetedFilter title="Status" options={STATUS_OPTIONS} selected={new Set(query.statuses)} onSelectedChange={(v) => setFilter("statuses", v)} />
@@ -224,7 +233,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
         <DataTableFacetedFilter title="Ecosystem" options={ecosystemOptions} selected={new Set(query.ecosystems)} onSelectedChange={(v) => setFilter("ecosystems", v)} searchable />
         <DataTableFacetedFilter title="Sources" options={sourcesOptions} selected={new Set(query.sources)} onSelectedChange={(v) => setFilter("sources", v)} />
         <DataTableFacetedFilter title="Tags" options={tagOptions} selected={new Set(query.tagIds)} onSelectedChange={(v) => setFilter("tagIds", v)} searchable />
-        {teamOptions.length > 0 && (
+        {(teamOptions.length > 0 || query.teamIds.length > 0) && (
           <DataTableFacetedFilter title="Team" options={teamOptions} selected={new Set(query.teamIds)} onSelectedChange={(v) => setFilter("teamIds", v)} />
         )}
         <DataTableFacetedFilter title="Dependency" options={DEPENDENCY_OPTIONS} selected={new Set(query.dependencies)} onSelectedChange={(v) => setFilter("dependencies", v)} />

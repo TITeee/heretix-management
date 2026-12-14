@@ -1,5 +1,6 @@
 "use client"
 
+import { alertsHref } from "@/lib/alerts/my-teams"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useState, useEffect } from "react"
@@ -35,7 +36,7 @@ const navItems = [
   { href: "/reports", label: "Reports",             icon: FileChartColumn },
 ]
 
-export function AppSidebar({ userRole }: { userRole?: string }) {
+export function AppSidebar({ userRole, teamIds = [] }: { userRole?: string; teamIds?: string[] }) {
   const pathname = usePathname()
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -57,7 +58,8 @@ export function AppSidebar({ userRole }: { userRole?: string }) {
           {navItems.map(({ href, label, icon: Icon }) => (
             <SidebarMenuItem key={href}>
               <SidebarMenuButton
-                render={<Link href={href} />}
+                // A user in a team opens the Alerts list on their teams' alerts (lib/alerts/my-teams.ts).
+                render={<Link href={href === "/alerts" ? alertsHref(teamIds) : href} />}
                 isActive={pathname === href || (href !== "/" && pathname.startsWith(href))}
                 tooltip={mounted ? label : undefined}
               >
