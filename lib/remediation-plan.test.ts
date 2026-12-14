@@ -167,12 +167,12 @@ describe("renderPlanMarkdown", () => {
 
   it("writes the commands, the checks and how to verify", () => {
     const md = renderPlanMarkdown(doc([alert({})], [pkg({})]))
-    expect(md).toContain("# Remediation plan (Beta): web-01")
-    expect(md).toContain("> **Beta.**")
+    expect(md).toContain("# Remediation plan: web-01")
+    expect(md).not.toContain("Beta")
     expect(md).toContain("3.0.15-1~deb12u1")
     expect(md).toContain("apt-get install --only-upgrade --simulate 'libssl3'")
     expect(md).toContain("dpkg --compare-versions")
-    expect(md).toContain("Restart the services that had these packages loaded at the scan: nginx.service")
+    expect(md).toContain("Restart these services after the update: nginx.service.")
     expect(md).toContain("heretix-cli upload sbom.json --hostname 'web-01'")
     expect(md).not.toContain("—")
   })
@@ -215,12 +215,37 @@ describe("renderPlanScript", () => {
   it("checks by default, stops on another host, and never restarts or reboots", () => {
     const sh = renderPlanScript(doc([alert({})], [pkg({})]))
     expect(sh.startsWith("#!/bin/sh\n")).toBe(true)
-    expect(sh).toContain("# Beta: this export is new.")
+    expect(sh).not.toContain("Beta")
     expect(sh).toContain('MODE="${MODE:-check}"')
     expect(sh).toContain("PLAN_HOST='web-01'")
-    expect(sh).toContain("apt-get install --only-upgrade -y 'libssl3'")
+    // A step updates only what is still installed, so a package removed since the scan does not stop it.
+    expect(sh).toContain("p=$(installed 'libssl3')")
+    expect(sh).toContain("apt-get install --only-upgrade -y $p")
     expect(sh).not.toMatch(/systemctl restart|reboot\s*$|shutdown/m)
     expect(sh).toContain("Restart: nginx.service")
+  })
+
+  it("refreshes the package lists once, not in every step", () => {
+    const sh = renderPlanScript(doc(
+      [alert({}), alert({ externalId: "CVE-2026-2", packageName: "zlib1g", sourcePackage: "zlib", fixedVersion: "1:1.3-1" })],
+      [pkg({}), pkg({ name: "zlib1g", sourcePackage: "zlib", version: "1:1.2-1", sourceVersion: "1:1.2-1" })],
+    ))
+    expect(sh.match(/^apt-get update$/gm)).toHaveLength(1)
+    expect(sh.match(/^p=\$\(installed /gm)).toHaveLength(2)
+  })
+
+  it("names the services to restart apart from the processes no service restart reaches", () => {
+    const sh = renderPlanScript(doc([alert({})], [pkg({ usedBy: ["nginx.service", "bash", "sudo", "user@1000.service"] })]))
+    expect(sh).toContain("Restart: nginx.service user@1000.service'")
+    expect(sh).toMatch(/Also loaded by processes outside a service .*: bash sudo'/)
+    const md = renderPlanMarkdown(doc([alert({})], [pkg({ usedBy: ["nginx.service", "bash"] })]))
+    expect(md).toContain("Restart these services after the update: nginx.service. Also loaded by processes outside a service")
+  })
+
+  it("says a kernel was updated only when the kernel step updated one", () => {
+    const sh = renderPlanScript(doc([alert({})], [pkg({})]))
+    expect(sh).toContain('if [ "$kernel" = 1 ]; then echo "A kernel package was updated')
+    expect(sh).not.toMatch(/^\s*kernel=1$/m)
   })
 
   it("keeps line breaks in data out of the script", () => {

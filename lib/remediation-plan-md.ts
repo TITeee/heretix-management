@@ -6,7 +6,7 @@
  * it cannot turn into markup or HTML, and a workaround goes into a fenced block, verbatim.
  */
 import { osCommands, printable, shQuote } from "@/lib/remediation-plan-commands"
-import type { Check, DependencyItem, NoFixItem, OsUpdateItem, PlanAlertLine, PlanDocument, PlanItem, ProductItem, WorkaroundGroup } from "@/lib/remediation-plan"
+import { restartText, type Check, type DependencyItem, type NoFixItem, type OsUpdateItem, type PlanAlertLine, type PlanDocument, type PlanItem, type ProductItem, type WorkaroundGroup } from "@/lib/remediation-plan"
 
 const LEVEL: Record<Check["level"], string> = { ok: "OK", warning: "Warning", attention: "Needs attention" }
 const TIER: Record<PlanAlertLine["severity"], string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "Unknown" }
@@ -81,7 +81,7 @@ function osUpdate(item: OsUpdateItem): string {
   if (item.reboot) out.push("4. **Reboot** for the new kernel to run. heretix does not reboot anything; plan the window.")
   else if (item.restart.known) {
     out.push(item.restart.services.length > 0
-      ? `4. Restart the services that had these packages loaded at the scan: ${item.restart.services.map(mdText).join(", ")}.`
+      ? `4. ${mdText(restartText(item.restart.services))}`
       : "4. No running process had these packages loaded at the scan: no restart is known to be needed.")
   } else {
     out.push("4. Restart what uses the packages. Which services do is not known from this SBOM: find them with `needs-restarting -s` (dnf) or `needrestart -r l` (apt).")
@@ -172,14 +172,14 @@ function body(item: PlanItem): string {
 export function renderPlanMarkdown(doc: PlanDocument): string {
   const a = doc.asset
   const out: string[] = []
-  out.push(`# Remediation plan (Beta): ${mdText(a.name)}`)
+  out.push(`# Remediation plan: ${mdText(a.name)}`)
   out.push([
     `- ${a.assetType === "docker_image" ? "Image" : "Host"}: ${mdText(a.hostname)}`,
     `- OS: ${mdText(a.osName || "unknown")}`,
     `- Inventory: ${a.scannedAt ? a.scannedAt.toISOString() : "unknown"}${a.sbomTool ? `, ${mdText(a.sbomTool)}` : ""}`,
     `- Generated: ${doc.generatedAt.toISOString()} by heretix-management, for ${doc.alertCount} open finding(s)`,
   ].join("\n"))
-  out.push("> **Beta.** This export is new: check each step against the asset before you rely on it.\n>\n> Generated from the asset's data by code; nothing in it was written by a model. The checks say what code verified; everything else is for you to judge before approving. heretix runs none of these steps.")
+  out.push("> Generated from the asset's data by code; nothing in it was written by a model. The checks say what code verified; everything else is for you to judge before approving. heretix runs none of these steps.")
   out.push("## Checks\n\n" + checks(doc.checks))
   if (doc.items.length === 0) out.push("No open findings: nothing to do.")
   // An image's OS packages are one rebuild, written once; the steps are what it does not fix.

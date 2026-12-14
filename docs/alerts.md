@@ -126,9 +126,9 @@ Changes are ordered with KEV first, then by the worst severity, then by the numb
 
 **Accepted, but a fix is now available** lists, grouped the same way as the changes, the alerts ignored as Accepted risk by hand that a later scan found a fixed version for. They stay ignored, since a hand-made acceptance may rest on more than the missing fix; open one to reconsider it.
 
-### Exporting the plan *(Beta)*
+### Exporting the plan
 
-The groups can be taken away as a work procedure, for the people who make the change and approve it. The export is in beta: the plans, their files and the script are new, so check each step against the asset before relying on it. **Export plan (Markdown)** at the top writes the whole plan. On a host with OS packages to update, **Export OS update script** writes those updates as one shell script; an appliance or a product registered by hand gets none, since it is updated by its vendor's own means. Everything in them is generated from the asset's data by code: nothing is written by a model, and heretix runs none of it. Each export is recorded in the audit log.
+The groups can be taken away as a work procedure, for the people who make the change and approve it. Check each step against the asset before relying on it. **Export plan (Markdown)** at the top writes the whole plan. On a host with OS packages to update, **Export OS update script** writes those updates as one shell script; an appliance or a product registered by hand gets none, since it is updated by its vendor's own means. Everything in them is generated from the asset's data by code: nothing is written by a model, and heretix runs none of it. Each export is recorded in the audit log.
 
 | Group | In the plan |
 |---|---|
@@ -144,7 +144,7 @@ Versions are not pinned in the commands: a Debian or Ubuntu fixed version is the
 
 The plan starts with what code checked, for the whole plan and for each group: that every open finding is in exactly one step, that the target is at or above every fix in the group, a change of major version, a kernel or a library most processes load, whether the SBOM knows what runs, and findings matched without a version comparison. Workarounds are read from heretix-api for at most 50 findings of a group, the most urgent first; the plan says how many more there are, and which could not be read. Each group's table lists its 100 most urgent findings and counts the rest, which stay on the Remediation tab.
 
-The script checks by default (`MODE=check`) and changes nothing; `MODE=apply` updates, then checks, and exits 1 when a package did not reach its fix. It stops on any host but the plan's (`FORCE=1` runs it anyway), and it never restarts or reboots anything: it prints what to restart. Package names that are not plain package names (from an SBOM anyone with an import token could write) are left out of the commands, and the plan says so.
+The script checks by default (`MODE=check`) and changes nothing; `MODE=apply` updates, then checks, and exits 1 when a package did not reach its fix (on Debian and Ubuntu, where dpkg can tell; elsewhere it shows the installed versions, and the next scan confirms). Each step updates only the packages still installed, so one removed since the scan is skipped and said, and the other steps still run. The package lists are refreshed once, at the top. It stops on any host but the plan's (`FORCE=1` runs it anyway), and it never restarts or reboots anything: it prints the services to restart, apart from the processes outside a service (a shell, sudo) that only ending them or a reboot reaches, and asks for a reboot only when a kernel package was updated. Package names that are not plain package names (from an SBOM anyone with an import token could write) are left out of the commands, and the plan says so.
 
 ## Services
 

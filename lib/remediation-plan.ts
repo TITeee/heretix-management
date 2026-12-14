@@ -177,6 +177,25 @@ export function packageManagerOf(ecosystem: string): PackageManager | null {
 const KERNEL = /^(kernel(-core|-modules.*|-uek.*)?|linux-image-.+|linux-modules-.+|linux-(lts|virt|edge|rpi.*))$/
 // Debian and Ubuntu kernel metapackages: no ABI number in the name, and they pull the newest kernel.
 const APT_KERNEL_META = /^linux-(image-|headers-)?(amd64|arm64|armmp|686|686-pae|rt-amd64|rt-arm64|cloud-amd64|cloud-arm64|generic|generic-hwe-[\d.]+|virtual|lowlatency|aws|azure|gcp|oracle|kvm|raspi)$/
+/**
+ * What had a package loaded, split into what a restart names (systemd units: "ssh.service",
+ * "user@1000.service") and the rest (a shell, sudo, systemd itself), which no service restart
+ * reaches: those end and start again, as a login does, or with a reboot.
+ */
+export function splitRestart(names: string[]): { units: string[]; processes: string[] } {
+  const isUnit = (n: string) => /\.(service|socket|timer|path|mount|scope|slice)$/.test(n)
+  return { units: names.filter(isUnit), processes: names.filter((n) => !isUnit(n)) }
+}
+
+/** The restart advice in words, shared by the plan's checks and its Markdown steps. */
+export function restartText(services: string[]): string {
+  const { units, processes } = splitRestart(services)
+  const parts: string[] = []
+  if (units.length > 0) parts.push(`Restart these services after the update: ${units.join(", ")}.`)
+  if (processes.length > 0) parts.push(`Also loaded by processes outside a service, which a restart of a service does not reach (log out and in, end and start them again, or reboot): ${processes.join(", ")}.`)
+  return parts.join(" ")
+}
+
 // Loaded by nearly every process: restart everything that runs, or reboot.
 const WIDE = /^(glibc|glibc-common|libc6|libc-bin|musl|systemd|libsystemd0|openssl-libs|libssl\d.*|dbus.*)$/
 
@@ -276,7 +295,7 @@ function osUpdateItem(group: RemediationAction, alerts: PlanAlert[], packages: P
     } else {
       if (wide.length > 0) checks.push({ level: "warning", text: `${wide.join(", ")} is loaded by most processes: restart every service that runs, or reboot.` })
       checks.push(known
-        ? { level: "ok", text: services.length > 0 ? `Services that had these packages loaded at the scan, to restart after the update: ${services.join(", ")}.` : "No running process had these packages loaded at the scan: no restart is known to be needed." }
+        ? { level: "ok", text: services.length > 0 ? `These packages were loaded at the scan. ${restartText(services)}` : "No running process had these packages loaded at the scan: no restart is known to be needed." }
         : { level: "warning", text: "The SBOM does not say which processes use these packages (it was not collected as root on the running host): find the services to restart with needs-restarting (dnf) or needrestart (apt)." })
     }
   }

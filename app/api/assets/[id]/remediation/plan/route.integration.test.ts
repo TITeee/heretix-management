@@ -72,7 +72,9 @@ describe("GET /api/assets/[id]/remediation/plan", () => {
     const asset = await setup()
     const sh = await (await GET(request(asset.id, { format: "sh" }), params(asset.id))).text()
     expect(sh).toContain('MODE="${MODE:-check}"')
-    expect(sh).toContain(`dnf check-update 'openssh-clients' 'openssh-server' || [ "$?" -eq 100 ]`)
+    // The step works on the packages still installed, found when it runs.
+    expect(sh).toContain("p=$(installed 'openssh-clients' 'openssh-server')")
+    expect(sh).toContain(`dnf check-update $p || [ "$?" -eq 100 ]`)
     expect(sh).toContain("1 more step(s) of the plan are not OS updates")
   })
 

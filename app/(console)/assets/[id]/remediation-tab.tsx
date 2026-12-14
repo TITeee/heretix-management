@@ -482,20 +482,13 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
 
       {openCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {/* A filled pill, not an outline: it is a label, and must not read as one more button. */}
-          <Badge
-            className="rounded-full border-transparent bg-violet-100 text-xs font-medium text-violet-800 dark:bg-violet-900/50 dark:text-violet-200"
-            title="The exported plans are new: check them against the asset before relying on them"
-          >
-            Beta
-          </Badge>
           <PlanLink href={planUrl(assetId, "md")} title="Every change and no-fix group below as one work procedure, with what code checked">Export plan (Markdown)</PlanLink>
           {/* Only where there is an OS package to update on the host itself: not an image (rebuilt
               instead), not an appliance or a product (updated by its vendor's own means). */}
           {!isImage && plan.actions.some((a) => a.kind === "os_update") && (
             <PlanLink href={planUrl(assetId, "sh")} title="The OS package updates as a shell script: checks by default (MODE=apply updates), never restarts or reboots">Export OS update script</PlanLink>
           )}
-          <span>Plan export (beta), generated from the asset&apos;s data by code. Review it before you run anything: heretix runs none of it.</span>
+          <span>Generated from the asset&apos;s data by code. Review it before you run anything: heretix runs none of it.</span>
         </div>
       )}
 

@@ -30,9 +30,13 @@ export type OsCommands = {
   verify: string[]
 }
 
-export function osCommands(item: OsUpdateItem): OsCommands | null {
+/**
+ * `pkgs` replaces the quoted package names, for the script: it passes `$p`, the ones a step found
+ * installed (lib/remediation-plan-sh.ts), so a package removed since the scan is skipped instead
+ * of an error that stops the script.
+ */
+export function osCommands(item: OsUpdateItem, pkgs = item.updatePackages.map(shQuote).join(" ")): OsCommands | null {
   if (!item.manager || item.updatePackages.length === 0) return null
-  const pkgs = item.updatePackages.map(shQuote).join(" ")
   // A kernel runs only after a reboot, and its old package keeps the old version: what the
   // update installed is shown, and the running kernel is checked after the reboot.
   const kernelVerify = ["# After the reboot: the running kernel, then scan again", "uname -r"]
@@ -74,10 +78,13 @@ function debVerifyLines(names: string[], fix: string): string[] {
     `fix=${shQuote(fix)}`,
     `for p in ${names.map(shQuote).join(" ")}; do`,
     `  v=$(dpkg-query -W -f='\${source:Version}' "$p" 2>/dev/null || true)`,
-    `  if [ -n "$v" ] && dpkg --compare-versions "$v" ge "$fix"; then`,
+    // A package removed since the scan needs no fix: it is said, and is not a failure.
+    `  if [ -z "$v" ]; then`,
+    `    echo "not installed: $p"`,
+    `  elif dpkg --compare-versions "$v" ge "$fix"; then`,
     `    echo "fixed: $p $v"`,
     `  else`,
-    `    echo "NOT FIXED: $p \${v:-not installed} (needs $fix)"`,
+    `    echo "NOT FIXED: $p $v (needs $fix)"`,
     `    failed=1`,
     `  fi`,
     `done`,
