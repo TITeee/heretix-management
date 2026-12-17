@@ -3,7 +3,7 @@
 The console's own routes under `/api`. All of them need a signed-in session, except the two that also accept an access token (marked below). heretix-api's search API is a separate service: see [heretix-api's docs](https://github.com/TITeee/heretix-api/blob/main/docs/api.md).
 
 - **Session**: the console's sign-in cookie. Requests without one are redirected to `/login`. Endpoints marked *admin* also need the Admin role.
-- **Access token**: `Authorization: Bearer <token>`, created in **Settings → Access Tokens** with the `import` and/or `scan` scope ([importing-assets.md](importing-assets.md#uploading-from-ci)).
+- **Access token**: `Authorization: Bearer <token>`, created in **Settings → Access Tokens** with the `import`, `scan` and/or `remediate` scope ([importing-assets.md](importing-assets.md#uploading-from-ci)).
 - **Errors** are JSON `{ "error": "..." }`. A missing record is `404`, a unique-constraint conflict (e.g. a hostname already in use) `409`.
 
 ## Assets
@@ -26,6 +26,7 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | GET | `/api/assets/[id]/remediation` | The asset's open and in-progress alerts grouped into changes to make and no-fix groups (`plan`), and the alerts ignored as accepted risk that now have a fixed version (`acceptedWithFix`). Each group carries its `count` and severity counts, not its alerts |
 | GET | `/api/assets/[id]/remediation/alerts` | One group's alerts, most urgent first (KEV, severity tier, CVSS): `?section=actions|noFix|accepted&key=<group key>&offset=0&limit=100` (limit at most 500). Returns `{ total, alerts }`; 404 once the group is gone |
 | POST | `/api/assets/[id]/remediation/accept` | Accept no-fix alerts, named by `{ "alertIds": [...], "memo": "..." }` or by a whole no-fix group, `{ "groupKey": "deferred", "memo": "..." }` (the group's `key` from the plan; `""` for no fix status given). Sets each open/in-progress alert of this asset with no fixed version to Ignored (Accepted risk) and reopens it once a fix exists; other ids are skipped. Returns `{ accepted, skipped }`. Audited |
+| GET | `/api/remediation/plan?hostname=<name>` | The host's OS updates as data, for `heretix-cli remediate`: per step the package manager, the packages to upgrade and what is installed, the version each must reach, the findings (total, KEV, worst severity; and the asset's open total and KEV count), whether a reboot or which services and processes need a restart, and counts of what a host cannot take as an OS update. No command in it. A host only: an image gets 400. Records `remediation_plan_fetched` in the audit log. **Token**: `remediate` scope |
 
 ## Alerts
 

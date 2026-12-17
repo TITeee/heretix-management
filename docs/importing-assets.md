@@ -115,8 +115,9 @@ A CI job can upload an SBOM and scan it in one request, with an access token ins
 1. **Settings → Access Tokens** (admin only): enter a name, scopes, and an expiry (30–365 days), then **Create Token**. The token is shown once; store it as a CI secret.
    - `import`: `POST /api/assets` (upload an SBOM)
    - `scan`: `POST /api/assets/[id]/scan`, and `?scan=true` on import
+   - `remediate`: `GET /api/remediation/plan`, an asset's OS updates as data, read by `heretix-cli remediate`
 
-   A token works on those two endpoints only. It cannot sign in to the console or read alerts, users, or settings, and only its SHA-256 hash is stored. Revoke it from the same page; a revoked or expired token can then be deleted (its history stays in the audit log).
+   A token works on its scopes' endpoints only. It cannot sign in to the console or read alerts, users, or settings, and only its SHA-256 hash is stored. Revoke it from the same page; a revoked or expired token can then be deleted (its history stays in the audit log).
 
 2. Post the SBOM as the request body:
 

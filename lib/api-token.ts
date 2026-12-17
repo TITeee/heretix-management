@@ -6,8 +6,9 @@ import { createHash, randomBytes } from "node:crypto"
  * no alerts, users, or settings.
  *   import → POST /api/assets (inventory/SBOM import only)
  *   scan   → POST /api/assets/[id]/scan, and POST /api/assets?scan=true
+ *   remediate → GET /api/remediation/plan (an asset's OS updates, as data, for heretix-cli remediate)
  */
-export const API_TOKEN_SCOPES = ["import", "scan"] as const
+export const API_TOKEN_SCOPES = ["import", "scan", "remediate"] as const
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number]
 
 export const TOKEN_PREFIX = "hx_"

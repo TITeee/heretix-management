@@ -32,6 +32,7 @@ type ApiToken = {
 const SCOPES = [
   { value: "import", help: "Import an inventory / SBOM (POST /api/assets)." },
   { value: "scan", help: "Run a scan (POST /api/assets/[id]/scan, or ?scan=true on import)." },
+  { value: "remediate", help: "Read an asset's OS updates as data (GET /api/remediation/plan), for heretix-cli remediate." },
 ]
 const LIFETIMES = ["30", "90", "180", "365"]
 

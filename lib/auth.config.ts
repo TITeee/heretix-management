@@ -4,7 +4,7 @@ import type { NextAuthConfig } from "next-auth"
 // proxy.ts requires a session for everything else, so a bearer request to one
 // of these is let through here and the route authenticates the token itself
 // (lib/api-auth.ts) — an invalid token is still rejected there, with a 401.
-const API_TOKEN_ROUTES = [/^\/api\/assets$/, /^\/api\/assets\/[^/]+\/scan$/]
+const API_TOKEN_ROUTES = [/^\/api\/assets$/, /^\/api\/assets\/[^/]+\/scan$/, /^\/api\/remediation\/plan$/]
 
 export function isApiTokenRequest(pathname: string, authorization: string | null): boolean {
   return !!authorization?.toLowerCase().startsWith("bearer ") && API_TOKEN_ROUTES.some(r => r.test(pathname))
