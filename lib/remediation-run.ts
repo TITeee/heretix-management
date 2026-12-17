@@ -10,7 +10,8 @@ export const RUN_REPORT_SCHEMA = 1
 export const RUN_REPORT_MAX_BYTES = 64 * 1024
 
 export type RunReportStep = {
-  key: string
+  /** The source package the update is for: what the audit line names. */
+  sourcePackage: string
   status: string
   result: string
   findings: { total: number; kev: number }
@@ -63,7 +64,7 @@ export function parseRunReport(body: unknown): { report: RunReport } | { error: 
     const o = (s && typeof s === "object" ? s : {}) as Record<string, unknown>
     const f = (o.findings && typeof o.findings === "object" ? o.findings : {}) as Record<string, unknown>
     return {
-      key: typeof o.key === "string" && isSafeToken(o.key) ? o.key : "?",
+      sourcePackage: typeof o.sourcePackage === "string" && isSafeToken(o.sourcePackage) ? o.sourcePackage : "?",
       status: word(o.status),
       result: word(o.result),
       findings: { total: count(f.total), kev: count(f.kev) },
@@ -98,9 +99,9 @@ function list(keys: string[]): string {
  */
 export function runDetail(r: RunReport): string {
   const applied = r.steps.filter((s) => s.status === "applied")
-  const fixed = applied.filter((s) => s.result === "fixed").map((s) => s.key)
-  const notFixed = applied.filter((s) => s.result !== "fixed").map((s) => s.key)
-  const failed = r.steps.filter((s) => s.status === "failed").map((s) => s.key)
+  const fixed = applied.filter((s) => s.result === "fixed").map((s) => s.sourcePackage)
+  const notFixed = applied.filter((s) => s.result !== "fixed").map((s) => s.sourcePackage)
+  const failed = r.steps.filter((s) => s.status === "failed").map((s) => s.sourcePackage)
   const skipped = r.steps.filter((s) => s.status === "skipped").length
 
   const parts: string[] = []

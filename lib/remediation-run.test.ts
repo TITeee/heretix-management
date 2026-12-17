@@ -9,11 +9,11 @@ const base = {
   result: "not-all-fixed",
   exitCode: 1,
   steps: [
-    { key: "openssl", status: "applied", result: "fixed", findings: { total: 3, kev: 1 } },
-    { key: "curl", status: "applied", result: "fixed", findings: { total: 1, kev: 0 } },
-    { key: "glibc", status: "failed", findings: { total: 2, kev: 0 } },
-    { key: "kernel", status: "applied", result: "updated", findings: { total: 5, kev: 0 } },
-    { key: "bash", status: "skipped", findings: { total: 1, kev: 0 } },
+    { sourcePackage: "openssl", status: "applied", result: "fixed", findings: { total: 3, kev: 1 } },
+    { sourcePackage: "curl", status: "applied", result: "fixed", findings: { total: 1, kev: 0 } },
+    { sourcePackage: "glibc", status: "failed", findings: { total: 2, kev: 0 } },
+    { sourcePackage: "kernel", status: "applied", result: "updated", findings: { total: 5, kev: 0 } },
+    { sourcePackage: "bash", status: "skipped", findings: { total: 1, kev: 0 } },
   ],
   alerts: { before: { open: 12, kev: 2 }, after: { open: 4, kev: 0 } },
   restart: { services: ["nginx.service", "sshd.service"], processes: [] },
@@ -41,23 +41,23 @@ describe("parseRunReport", () => {
       run: "x; rm -rf /",
       cliVersion: "<script>",
       result: "All Fixed!",
-      steps: [{ key: "a b", status: "applied\n", result: "fixed", findings: { total: -1, kev: 1.5 } }],
+      steps: [{ sourcePackage: "a b", status: "applied\n", result: "fixed", findings: { total: -1, kev: 1.5 } }],
       restart: { services: ["nginx.service", "evil service"], processes: "sshd" },
       extra: "ignored",
     })
     expect(r).toMatchObject({ run: "", cliVersion: "", result: "" })
-    expect(r.steps).toEqual([{ key: "?", status: "", result: "fixed", findings: { total: 0, kev: 0 } }])
+    expect(r.steps).toEqual([{ sourcePackage: "?", status: "", result: "fixed", findings: { total: 0, kev: 0 } }])
     expect(r.restart).toEqual({ services: ["nginx.service"], processes: [] })
     expect(r).not.toHaveProperty("extra")
   })
 
   it("does not fail on steps that are not objects, or on missing counts", () => {
-    const r = parse({ ...base, steps: [null, "x", 3, { key: "curl" }], alerts: {}, restart: null })
+    const r = parse({ ...base, steps: [null, "x", 3, { sourcePackage: "curl" }], alerts: {}, restart: null })
     expect(r.steps).toEqual([
-      { key: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
-      { key: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
-      { key: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
-      { key: "curl", status: "", result: "", findings: { total: 0, kev: 0 } },
+      { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
+      { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
+      { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
+      { sourcePackage: "curl", status: "", result: "", findings: { total: 0, kev: 0 } },
     ])
     expect(r.alerts).toEqual({ before: { open: 0, kev: 0 }, after: null })
     expect(r.restart).toEqual({ services: [], processes: [] })
@@ -83,7 +83,7 @@ describe("runDetail", () => {
       ...base,
       result: undefined,
       exitCode: 0,
-      steps: [{ key: "bash", status: "skipped" }],
+      steps: [{ sourcePackage: "bash", status: "skipped" }],
       restart: { services: [], processes: ["bash", "python3"] },
       reboot: false,
     }))
@@ -96,14 +96,14 @@ describe("runDetail", () => {
 
   it("is at most 2000 characters", () => {
     // Ten names are shown, but a name has no length limit of its own.
-    const steps = Array.from({ length: 10 }, (_, i) => ({ key: `p${i}${"x".repeat(500)}`, status: "applied", result: "fixed" }))
+    const steps = Array.from({ length: 10 }, (_, i) => ({ sourcePackage: `p${i}${"x".repeat(500)}`, status: "applied", result: "fixed" }))
     const detail = runDetail(parse({ ...base, steps }))
     expect(detail).toHaveLength(2000)
     expect(detail.startsWith("10 fixed (p0x")).toBe(true)
   })
 
   it("says when the findings after are not known, and shortens long lists", () => {
-    const steps = Array.from({ length: 12 }, (_, i) => ({ key: `p${i}`, status: "applied", result: "fixed" }))
+    const steps = Array.from({ length: 12 }, (_, i) => ({ sourcePackage: `p${i}`, status: "applied", result: "fixed" }))
     const detail = runDetail(parse({ ...base, steps, alerts: { before: { open: 3, kev: 0 } }, restart: {}, reboot: false }))
     expect(detail).toBe(
       "12 fixed (p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, +2 more); findings 3 before (KEV 0), after not known; " +

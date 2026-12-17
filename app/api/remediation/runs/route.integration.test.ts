@@ -31,7 +31,7 @@ const report = {
   cliVersion: "0.13.0",
   result: "all-fixed",
   exitCode: 0,
-  steps: [{ key: "openssh", status: "applied", result: "fixed", findings: { total: 1, kev: 1 } }],
+  steps: [{ sourcePackage: "openssh", status: "applied", result: "fixed", findings: { total: 1, kev: 1 } }],
   alerts: { before: { open: 2, kev: 1 }, after: { open: 1, kev: 0 } },
   restart: { services: ["sshd.service"], processes: [] },
   reboot: false,
