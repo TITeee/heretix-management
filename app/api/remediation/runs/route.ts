@@ -1,0 +1,43 @@
+import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/db"
+import { authenticate } from "@/lib/api-auth"
+import { auditIdentity } from "@/lib/api-token"
+import { withApiErrorHandling } from "@/lib/api-handler"
+import { readJsonBody } from "@/lib/request-body"
+import { parseRunReport, runDetail, RUN_REPORT_MAX_BYTES } from "@/lib/remediation-run"
+
+/**
+ * heretix-cli remediate reports here what it applied on a host (lib/remediation-run.ts). Recorded
+ * as one audit log line, `remediation_applied`; nothing else changes: the new versions arrive with
+ * the upload the cli makes after an apply. Needs a token with the `remediate` scope (or a session).
+ */
+export const POST = withApiErrorHandling("remediation.runs", async (req: NextRequest) => {
+  const authResult = await authenticate(req, ["remediate"])
+  if ("response" in authResult) return authResult.response
+
+  const parsed = parseRunReport(await readJsonBody(req, RUN_REPORT_MAX_BYTES))
+  if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  const { report } = parsed
+
+  const asset = await prisma.asset.findUnique({
+    where: { hostname: report.hostname },
+    select: { name: true, hostname: true, assetType: true },
+  })
+  if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
+  if (asset.assetType === "docker_image") {
+    return NextResponse.json({ error: "An image is updated by building it again, not by a command on it" }, { status: 400 })
+  }
+
+  // Written directly, not through createAuditLog: that one swallows a failed write so the action it
+  // records goes on, but here the record is the whole point. A failure is a 500 (withApiErrorHandling),
+  // so the cli says it could not record the run instead of thinking it did.
+  await prisma.auditLog.create({
+    data: {
+      ...auditIdentity(authResult.actor),
+      action: "remediation_applied",
+      target: asset.name || asset.hostname,
+      detail: runDetail(report),
+    },
+  })
+  return NextResponse.json({ recorded: true }, { status: 201 })
+})
