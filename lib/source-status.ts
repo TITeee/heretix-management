@@ -58,6 +58,26 @@ export async function getStoredSourceStatus(): Promise<StoredSourceStatus | null
   }
 }
 
+/**
+ * When each heretix-api source last completed a run, for a scan to tell whether an alert it
+ * no longer sees has had its data read again since. Asked now; when heretix-api cannot be
+ * asked, the last check's answer is used. null when neither says (a heretix-api before
+ * 0.11.0, or no check yet): the scan then decides as it did before.
+ */
+export async function sourceLastSuccess(): Promise<Map<string, Date | null> | null> {
+  let sources: SourceStatus[] | null
+  try {
+    sources = await getSourceStatus()
+  } catch (err) {
+    logger.warn("source status: heretix-api could not be asked for a scan; using the last check", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+    sources = (await getStoredSourceStatus())?.sources ?? null
+  }
+  if (!sources) return null
+  return new Map(sources.map((s) => [s.source, s.lastSuccessAt ? new Date(s.lastSuccessAt) : null]))
+}
+
 async function store(status: StoredSourceStatus): Promise<void> {
   const value = JSON.stringify(status)
   await prisma.setting.upsert({ where: { key: SOURCE_STATUS_KEY }, create: { key: SOURCE_STATUS_KEY, value }, update: { value } })

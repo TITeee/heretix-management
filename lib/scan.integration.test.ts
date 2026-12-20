@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
-import { batchSearch, searchByCPE } from "@/lib/heretix-api"
+import { batchSearch, getSourceStatus, searchByCPE } from "@/lib/heretix-api"
 import { WRITE_SLICE } from "@/lib/in-slices"
 import { scanAsset } from "@/lib/scan"
 import { notifySlackIfNeeded } from "@/lib/slack"
@@ -13,11 +13,14 @@ vi.mock("@/lib/heretix-api", async () => {
     ...actual,
     batchSearch: vi.fn().mockResolvedValue([]),
     searchByCPE: vi.fn().mockResolvedValue({ results: [] }),
+    // A heretix-api that does not say when its sources loaded, unless a test says otherwise.
+    getSourceStatus: vi.fn().mockResolvedValue(null),
   }
 })
 
 const mockedBatchSearch = batchSearch as unknown as ReturnType<typeof vi.fn>
 const mockedSearchByCPE = searchByCPE as unknown as ReturnType<typeof vi.fn>
+const mockedSourceStatus = getSourceStatus as unknown as ReturnType<typeof vi.fn>
 
 vi.mock("@/lib/slack", () => ({
   notifySlackIfNeeded: vi.fn().mockResolvedValue(undefined),
@@ -531,6 +534,48 @@ describe("scanAsset — alerts heretix-api stops reporting", () => {
     expect((await scanAsset(asset.id)).resolvedAlerts).toBe(1)
     const resolved = await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })
     expect(resolved).toMatchObject({ status: "resolved", resolveReason: "Auto-resolved: no longer reported by heretix-api", missingSince: null })
+  })
+
+  it("past the grace period, waits until the finding's sources have loaded again since it went missing", async () => {
+    const missingSince = new Date(Date.now() - MISSING_GRACE_MS - DAY)
+    const { asset, alerts } = await setup(["CVE-2026-3011"], { missingSince })
+    const status = (osvNpm: Date | null) => [
+      { source: "osv-npm", label: "OSV npm", state: "ok", lastSuccessAt: osvNpm?.toISOString() ?? null, lastRunAt: null, consecutiveFailures: 0, error: null, fetchFailed: null },
+      // Not related to an npm finding: never loaded, and it holds nothing up.
+      { source: "advisory-sophos", label: "Sophos", state: "failed", lastSuccessAt: null, lastRunAt: null, consecutiveFailures: 3, error: "503", fetchFailed: null },
+    ]
+
+    // The npm load last completed before the alert went missing (a host asleep for days): it waits.
+    mockedSourceStatus.mockResolvedValue(status(new Date(missingSince.getTime() - DAY)))
+    expect(await scanAsset(asset.id)).toMatchObject({ resolvedAlerts: 0, heldAlerts: 0 })
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alerts[0].id } })).toMatchObject({ status: "open", missingSince })
+
+    // Loaded again since, and still not reported: resolved.
+    mockedSourceStatus.mockResolvedValue(status(new Date()))
+    expect((await scanAsset(asset.id)).resolvedAlerts).toBe(1)
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alerts[0].id } }))
+      .toMatchObject({ status: "resolved", resolveReason: "Auto-resolved: no longer reported by heretix-api" })
+    mockedSourceStatus.mockReset().mockResolvedValue(null)
+  })
+
+  it("uses the last source check when heretix-api cannot be asked", async () => {
+    const missingSince = new Date(Date.now() - MISSING_GRACE_MS - DAY)
+    const { asset, alerts } = await setup(["CVE-2026-3012"], { missingSince })
+    const stale = new Date(missingSince.getTime() - DAY).toISOString()
+    await prisma.setting.create({
+      data: {
+        key: "HERETIX_API_SOURCE_STATUS",
+        value: JSON.stringify({
+          checkedAt: new Date().toISOString(),
+          sources: [{ source: "osv-npm", label: "OSV npm", state: "stale", lastSuccessAt: stale, lastRunAt: stale, consecutiveFailures: 0, error: null, fetchFailed: null }],
+          notified: [],
+        }),
+      },
+    })
+    mockedSourceStatus.mockRejectedValue(new Error("connect ECONNREFUSED"))
+    expect((await scanAsset(asset.id)).resolvedAlerts).toBe(0)
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: alerts[0].id } })).status).toBe("open")
+    mockedSourceStatus.mockReset().mockResolvedValue(null)
   })
 
   it("clears the grace period when heretix-api reports the finding again", async () => {

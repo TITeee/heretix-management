@@ -1404,7 +1404,7 @@ export function AlertDetailSheet({
                     <span suppressHydrationWarning>
                       heretix-api has not reported this vulnerability since {missingSince.toLocaleString()}, although
                       the package has not changed. If it stays unreported, it is resolved automatically after{" "}
-                      {graceEndsAt(missingSince).toLocaleString()}.
+                      {graceEndsAt(missingSince).toLocaleString()}, once heretix-api has loaded its sources again since then.
                     </span>
                   </p>
                 )}

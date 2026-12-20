@@ -9,7 +9,11 @@ import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
 import { logger } from "@/lib/logger"
 import { calculateDueDate, DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
-import { AUTO_RESOLVE_PREFIX, RESOLVE_REASONS, decideAbsentAlerts, isCompleteBatchResult, type AbsenceCause } from "@/lib/scan-resolve"
+import {
+  AUTO_RESOLVE_PREFIX, MISSING_GRACE_MS, RESOLVE_REASONS, dataRereadSince, decideAbsentAlerts, isCompleteBatchResult, relatedSources,
+  type AbsenceCause,
+} from "@/lib/scan-resolve"
+import { sourceLastSuccess } from "@/lib/source-status"
 import { isUnfixedExclusionOn, UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-findings"
 import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
@@ -158,6 +162,7 @@ async function scanAssetNow(
         id: true,
         packageName: true,
         packageVersion: true,
+        ecosystem: true,
         externalId: true,
         status: true,
         resolveReason: true,
@@ -517,6 +522,7 @@ async function scanAssetNow(
         id,
         packageName,
         packageVersion,
+        ecosystem,
         externalId,
         status: notApplicable ? "ignored" : "open",
         resolveReason: null,
@@ -684,15 +690,26 @@ async function scanAssetNow(
       })).map((e) => e.alertId)
     )
     const now = new Date()
+    const causeOf = (a: (typeof absent)[number]): AbsenceCause =>
+      isLeftOut(a) ? "unfixed_left_out"
+        : inactiveKernelKeys.has(packageKey(a.packageName, a.packageVersion)) ? "kernel_inactive"
+        : excludedKeys.has(packageKey(a.packageName, a.packageVersion)) ? "package_excluded"
+        : updatedIds.has(a.id) ? "package_updated"
+        : "not_reported"
+    // An alert past its grace period is resolved only once its data has been read again since it
+    // went missing (lib/scan-resolve.ts). heretix-api is asked only when one is.
+    const pastGrace = absent.some((a) =>
+      a.missingSince && now.getTime() - a.missingSince.getTime() >= MISSING_GRACE_MS && causeOf(a) === "not_reported")
+    const lastSuccess = pastGrace ? await sourceLastSuccess() : null
+    const knownSources = new Set(lastSuccess?.keys() ?? [])
     const decision = decideAbsentAlerts(
       absent.map((a) => ({
         id: a.id,
         missingSince: a.missingSince,
-        cause: isLeftOut(a) ? "unfixed_left_out"
-          : inactiveKernelKeys.has(packageKey(a.packageName, a.packageVersion)) ? "kernel_inactive"
-          : excludedKeys.has(packageKey(a.packageName, a.packageVersion)) ? "package_excluded"
-          : updatedIds.has(a.id) ? "package_updated"
-          : "not_reported",
+        cause: causeOf(a),
+        dataReread: lastSuccess && a.missingSince
+          ? dataRereadSince(relatedSources(a, knownSources), lastSuccess, a.missingSince)
+          : undefined,
       })),
       openAlerts.length,
       now
@@ -761,6 +778,7 @@ async function scanAssetNow(
       newAlerts: newAlertCount,
       resolvedAlerts: resolvedCount,
       heldAlerts: heldCount,
+      waitingForSourceAlerts: decision.waiting.length,
       leftOutFindings: excludedFindings,
       reopenedAlerts: reopenedCount,
       renamedAlerts: renamedCount,

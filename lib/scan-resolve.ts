@@ -18,8 +18,9 @@
  *    returning the finding. That is a rejected CVE or a corrected range, but
  *    equally a broken data load that returns empty answers, which would
  *    otherwise close every real finding silently. So it waits out a grace
- *    period, and a scan that would close a large share of an asset's alerts
- *    this way closes none of them (the circuit breaker) and says so.
+ *    period and, past it, until heretix-api has read the finding's sources again
+ *    since it went missing; and a scan that would close a large share of an
+ *    asset's alerts this way closes none of them (the circuit breaker) and says so.
  */
 
 export type AbsenceCause = "package_updated" | "package_excluded" | "kernel_inactive" | "unfixed_left_out" | "not_reported"
@@ -92,6 +93,14 @@ export type AbsentAlert = {
   cause: AbsenceCause
   /** When the alert was first not reported; null the first time it is missed. */
   missingSince: Date | null
+  /**
+   * Whether heretix-api has read the alert's data sources again since it went missing
+   * (see dataRereadSince()). An absence is confirmed only by data read after it began:
+   * the grace period counts time, and a source that stopped loading (a host asleep, a
+   * failing job) leaves the same gap for as long as it stays down. Left out, it is taken
+   * as read again, as before heretix-api said when its sources last loaded.
+   */
+  dataReread?: boolean
 }
 
 export type AbsenceDecision = {
@@ -101,12 +110,15 @@ export type AbsenceDecision = {
   startMissing: string[]
   /** Ripe, but the circuit breaker kept them open. */
   held: string[]
+  /** Past the grace period, but its sources have not been read since it went missing: it waits for them. */
+  waiting: string[]
 }
 
 export function decideAbsentAlerts(absent: AbsentAlert[], openCount: number, now: Date): AbsenceDecision {
   const resolve: AbsenceDecision["resolve"] = []
   const startMissing: string[] = []
   const ripe: string[] = []
+  const waiting: string[] = []
 
   for (const a of absent) {
     if (a.cause !== "not_reported") {
@@ -114,13 +126,53 @@ export function decideAbsentAlerts(absent: AbsentAlert[], openCount: number, now
     } else if (a.missingSince === null) {
       startMissing.push(a.id)
     } else if (now.getTime() - a.missingSince.getTime() >= MISSING_GRACE_MS) {
-      ripe.push(a.id)
+      if (a.dataReread === false) waiting.push(a.id)
+      else ripe.push(a.id)
     }
   }
 
   const tripped = ripe.length >= HOLD_MIN_ALERTS && ripe.length >= openCount * HOLD_MIN_SHARE
-  if (tripped) return { resolve, startMissing, held: ripe }
-  return { resolve: [...resolve, ...ripe.map((id) => ({ id, cause: "not_reported" as const }))], startMissing, held: [] }
+  if (tripped) return { resolve, startMissing, held: ripe, waiting }
+  return { resolve: [...resolve, ...ripe.map((id) => ({ id, cause: "not_reported" as const }))], startMissing, held: [], waiting }
+}
+
+/** heretix-api's jobs that load Red Hat's data. An alert from either Red Hat source depends on all three:
+ * the VEX job drops an unfixed RHEL 8 or 9 row once Red Hat lists the fix, and the advisory job of that
+ * release is what brings the fixed row in. */
+const RED_HAT_JOBS = ["advisory-redhat-rhel8", "advisory-redhat-rhel9", "advisory-redhat-vex"]
+
+/** An alert source whose job is not named `advisory-<source>`. */
+const ADVISORY_JOB: Record<string, string> = { paloalto: "advisory-pan" }
+
+/**
+ * The heretix-api data sources (its job names, as GET /api/v1/sources/status lists them) a
+ * finding's data comes from: the sources the alert records, and for an ecosystem its OSV load
+ * and, on Debian and Ubuntu, the distro's tracker. Only names heretix-api lists are returned,
+ * so a source it does not know (or no longer runs) never keeps an alert open.
+ */
+export function relatedSources(alert: { sources: string[]; ecosystem: string | null }, known: ReadonlySet<string>): string[] {
+  const ids: string[] = []
+  for (const s of alert.sources) {
+    if (s === "red-hat" || s === "red-hat-vex") ids.push(...RED_HAT_JOBS)
+    else if (s === "osv") continue // by its ecosystem, below
+    else if (known.has(s)) ids.push(s)
+    else ids.push(ADVISORY_JOB[s] ?? `advisory-${s}`)
+  }
+  const base = alert.ecosystem?.split(":")[0]
+  if (base) {
+    ids.push(`osv-${base}`)
+    if (base === "Debian") ids.push("debian-tracker")
+    if (base === "Ubuntu") ids.push("ubuntu-tracker")
+  }
+  return [...new Set(ids)].filter((id) => known.has(id))
+}
+
+/** Whether each of the sources has completed a run after `since`. A source that never completed one has not. */
+export function dataRereadSince(ids: string[], lastSuccess: ReadonlyMap<string, Date | null>, since: Date): boolean {
+  return ids.every((id) => {
+    const at = lastSuccess.get(id)
+    return at != null && at.getTime() > since.getTime()
+  })
 }
 
 /** When a not_reported alert becomes eligible for automatic resolution. */
