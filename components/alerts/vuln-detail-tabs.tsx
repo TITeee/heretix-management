@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { FaTriangleExclamation } from "react-icons/fa6"
 import { SEVERITY_COLORS, getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
 import { CvssVectorTooltip } from "@/components/alerts/cvss-vector-tooltip"
 import { osvDistroRatings } from "@/lib/distro-priority"
@@ -203,6 +204,11 @@ export type VulnDetail = {
   cnaWorkaround?: string | null
   cnaSolution?: string | null
   cnaProvider?: string | null
+  /** CISA Vulnrichment's SSVC assessment (the raw axes, no decision); older heretix-api omits it. */
+  ssvcExploitation?: string | null
+  ssvcAutomatable?: string | null
+  ssvcTechnicalImpact?: string | null
+  ssvcTimestamp?: string | null
 }
 
 const TIER_WORD: Record<SeverityTier, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "n/a" }
@@ -938,9 +944,16 @@ export function AffectedModules({ detail }: { detail: VulnDetail | null }) {
   )
 }
 
-/** Whether the CNA tab has anything to show: affected products or the CNA's own text. */
+const SSVC_WORDS: Record<string, string> = { none: "None", poc: "PoC", active: "Active", yes: "Yes", no: "No", partial: "Partial", total: "Total" }
+
+/** Whether the CVE Record carries CISA's SSVC assessment for this CVE. */
+function hasSsvc(detail: VulnDetail | null): boolean {
+  return !!(detail?.ssvcExploitation && detail.ssvcAutomatable && detail.ssvcTechnicalImpact)
+}
+
+/** Whether the CNA tab has anything to show: affected products, the CNA's own text, or CISA's SSVC. */
 export function hasCnaData(detail: VulnDetail | null): boolean {
-  return !!(detail?.cnaVulnerability || detail?.cnaWorkaround || detail?.cnaSolution)
+  return !!(detail?.cnaVulnerability || detail?.cnaWorkaround || detail?.cnaSolution || hasSsvc(detail))
 }
 
 /**
@@ -1028,6 +1041,37 @@ export function CnaTab({ detail, loading }: { detail: VulnDetail | null; loading
           )}
         </div>
       </section>
+
+      {hasSsvc(detail) && (
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">CISA SSVC (Vulnrichment)</h3>
+          <div className="space-y-2">
+            {([
+              ["Exploitation", detail.ssvcExploitation],
+              ["Automatable", detail.ssvcAutomatable],
+              ["Technical Impact", detail.ssvcTechnicalImpact],
+            ] as const).map(([label, value]) => (
+              <div key={label} className="flex items-center gap-2">
+                <span className="w-28 text-muted-foreground shrink-0">{label}</span>
+                {label === "Exploitation" && (value === "active" || value === "poc") ? (
+                  <span className={`flex items-center gap-1 font-medium ${value === "active" ? "text-red-600" : "text-orange-600"}`}>
+                    <FaTriangleExclamation className="h-3.5 w-3.5" />
+                    {value === "active" ? "Active (exploitation observed)" : "PoC (public proof of concept)"}
+                  </span>
+                ) : (
+                  <span>{SSVC_WORDS[value ?? ""] ?? value}</span>
+                )}
+              </div>
+            ))}
+            {detail.ssvcTimestamp && (
+              <div className="flex items-center gap-2">
+                <span className="w-28 text-muted-foreground shrink-0">Assessed</span>
+                <span>{new Date(detail.ssvcTimestamp).toLocaleDateString("en-US")}</span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {detail.cnaWorkaround && (
         <section className="space-y-2">

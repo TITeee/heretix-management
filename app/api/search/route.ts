@@ -37,6 +37,10 @@ export async function GET(req: NextRequest) {
         cnaWorkaround: data.cnaWorkaround ?? null,
         cnaSolution: data.cnaSolution ?? null,
         cnaProvider: data.cnaProvider ?? null,
+        ssvcExploitation: data.ssvcExploitation ?? null,
+        ssvcAutomatable: data.ssvcAutomatable ?? null,
+        ssvcTechnicalImpact: data.ssvcTechnicalImpact ?? null,
+        ssvcTimestamp: data.ssvcTimestamp ?? null,
       }
       return NextResponse.json({ results: [normalized] })
     } catch (err) {
