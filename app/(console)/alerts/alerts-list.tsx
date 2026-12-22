@@ -16,6 +16,7 @@ import { AlertDetailSheet, StatusIcon, statusColorClass, StatusOptionLabel } fro
 import { STATUS_LABELS } from "@/lib/severity"
 import { boundToLocalDay, endOfLocalDay, startOfLocalDay } from "@/lib/date-range"
 import { fixStatusLabel, fixStatusSortKey } from "@/lib/fix-status"
+import { DISTRO_DATA_OPTIONS, distroName } from "@/lib/fix-source"
 import { cn } from "@/lib/utils"
 import type { Alert } from "@/lib/alerts/list-filters"
 import type { AlertListFacets } from "@/lib/alerts/query"
@@ -40,7 +41,7 @@ const INVENTORY_OPTIONS = [
 
 type ListFilterKey =
   | "assetIds" | "statuses" | "severityTiers" | "risks" | "ecosystems" | "sources" | "tagIds"
-  | "dependencies" | "inventories" | "dues" | "distroLabels" | "fixStatuses" | "fixes" | "inUses"
+  | "dependencies" | "inventories" | "dues" | "distroLabels" | "fixStatuses" | "fixes" | "inUses" | "distroData"
 
 /**
  * The Alerts list: one page the server fetched (lib/alerts/query.ts), with
@@ -101,10 +102,12 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
   )
 
   const defaults = parseAlertQuery({})
+  // Offered where it means something: some alert is on AlmaLinux or Rocky Linux.
+  const hasDistroData = facets.ecosystems.some((e) => distroName(e) !== null)
   const hasFilter =
     query.assetIds.length > 0 || query.severityTiers.length > 0 || query.risks.length > 0 || query.ecosystems.length > 0 ||
     query.sources.length > 0 || query.tagIds.length > 0 || query.dependencies.length > 0 || query.inventories.length > 0 ||
-    query.dues.length > 0 || query.distroLabels.length > 0 || query.fixStatuses.length > 0 || query.fixes.length > 0 || query.inUses.length > 0 ||
+    query.dues.length > 0 || query.distroLabels.length > 0 || query.fixStatuses.length > 0 || query.fixes.length > 0 || query.inUses.length > 0 || query.distroData.length > 0 ||
     query.packageName !== null || query.packageVersion !== null || query.sourcePackage !== null || query.detectedFrom !== null || query.detectedTo !== null ||
     query.statuses.join(",") !== defaults.statuses.join(",")
 
@@ -208,6 +211,9 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
           <DataTableFacetedFilter title="Fix Status" options={fixStatusOptions} selected={new Set(query.fixStatuses)} onSelectedChange={(v) => setFilter("fixStatuses", v)} />
         )}
         <DataTableFacetedFilter title="Fix available" options={FIX_OPTIONS} selected={new Set(query.fixes)} onSelectedChange={(v) => setFilter("fixes", v)} />
+        {hasDistroData && (
+          <DataTableFacetedFilter title="Distro data" options={DISTRO_DATA_OPTIONS} selected={new Set(query.distroData)} onSelectedChange={(v) => setFilter("distroData", v)} />
+        )}
         <DataTableFacetedFilter title="Risk" options={KEV_OPTIONS} selected={new Set(query.risks)} onSelectedChange={(v) => setFilter("risks", v)} />
         <DataTableFacetedFilter title="Ecosystem" options={ecosystemOptions} selected={new Set(query.ecosystems)} onSelectedChange={(v) => setFilter("ecosystems", v)} searchable />
         <DataTableFacetedFilter title="Sources" options={sourcesOptions} selected={new Set(query.sources)} onSelectedChange={(v) => setFilter("sources", v)} />

@@ -1,16 +1,17 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import Link from "next/link"
 import { ColumnDef } from "@tanstack/react-table"
-import { ArrowUpDown, ExternalLink } from "lucide-react"
+import { ArrowUpDown, ExternalLink, X } from "lucide-react"
 import { DataTable } from "@/components/data-table/data-table"
+import { DataTableFacetedFilter } from "@/components/data-table/data-table-faceted-filter"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SEVERITY_COLORS, type SeverityCounts } from "@/lib/severity"
 import { buildSourceRows, type SourceRow } from "@/lib/source-view"
-import { PackagesTable, fixSourceColumn, sourcePackageOf } from "./packages-table"
-import { type FixSourceCounts } from "@/lib/fix-source"
+import { DistroDataSummaryBadges, PackagesTable, fixSourceColumn, sourcePackageOf } from "./packages-table"
+import { DISTRO_DATA_OPTIONS, mergeDistroData, type DistroData, type DistroDataCounts, type FixSourceCounts } from "@/lib/fix-source"
 import { useAlertView } from "@/components/assets/alert-view"
 
 type Packages = React.ComponentProps<typeof PackagesTable>["data"]
@@ -91,25 +92,61 @@ function buildColumns(assetId: string, fixSources: FixSources | undefined): Colu
  * The asset's packages, as the alert view says: per binary package (the Packages table), or one
  * row per source package with its findings.
  */
-export function PackagesView({ data, assetId, findings, fixSources }: {
+export function PackagesView({ data, assetId, findings, fixSources, distroDataCounts }: {
   data: Packages
   assetId: string
   findings: Record<string, SeverityCounts>
   /** AlmaLinux / Rocky Linux: findings with a fix by whose advisory they rest on, per source package. */
   fixSources?: FixSources
+  /** AlmaLinux / Rocky Linux: the open alerts each Distro data choice takes in (lib/fix-source.ts countDistroData). */
+  distroDataCounts?: DistroDataCounts
 }) {
   const { view } = useAlertView()
   const rows = useMemo(() => buildSourceRows(data, sourcePackageOf, findings), [data, findings])
   const columns = useMemo(() => buildColumns(assetId, fixSources), [assetId, fixSources])
-  if (view === "binary") return <PackagesTable data={data} assetId={assetId} />
+  // AlmaLinux / Rocky Linux: a source package's "Distro data" from its binary packages' (lib/fix-source.ts).
+  const distroDataBySource = useMemo(() => {
+    const values = new Map<string, (DistroData | null | undefined)[]>()
+    for (const p of data) {
+      const name = sourcePackageOf(p) ?? p.name
+      values.set(name, [...(values.get(name) ?? []), p.distroData])
+    }
+    return new Map([...values].map(([name, v]) => [name, mergeDistroData(v)]))
+  }, [data])
+  const hasDistroData = useMemo(() => [...distroDataBySource.values()].some((d) => d), [distroDataBySource])
+  const [distroDataFilter, setDistroDataFilter] = useState<Set<string>>(new Set())
+  const filteredRows = useMemo(() => distroDataFilter.size === 0 ? rows : rows.filter((r) => {
+    const d = distroDataBySource.get(r.name)
+    return !!d && distroDataFilter.has(d)
+  }), [rows, distroDataFilter, distroDataBySource])
+
+  if (view === "binary") return <PackagesTable data={data} assetId={assetId} distroDataCounts={distroDataCounts} />
   return (
-    <DataTable
-      columns={columns}
-      data={rows}
-      filterColumn="name"
-      filterPlaceholder="Search source packages..."
-      initialSorting={[{ id: "alerts", desc: true }]}
-      initialPageSize={15}
-    />
+    <div className="space-y-3">
+      {hasDistroData && (
+        <div className="flex flex-wrap items-center gap-2">
+          <DataTableFacetedFilter
+            title="Distro data"
+            options={DISTRO_DATA_OPTIONS}
+            selected={distroDataFilter}
+            onSelectedChange={setDistroDataFilter}
+          />
+          {distroDataFilter.size > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setDistroDataFilter(new Set())}>
+              Reset <X className="ml-1 size-4" />
+            </Button>
+          )}
+          <DistroDataSummaryBadges assetId={assetId} selected={distroDataFilter} counts={distroDataCounts} />
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={filteredRows}
+        filterColumn="name"
+        filterPlaceholder="Search source packages..."
+        initialSorting={[{ id: "alerts", desc: true }]}
+        initialPageSize={15}
+      />
+    </div>
   )
 }

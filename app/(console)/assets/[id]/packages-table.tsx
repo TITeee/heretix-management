@@ -28,7 +28,10 @@ import { SEVERITY_COLORS } from "@/lib/severity"
 import { DOMAIN_CONTROLLER_FEATURE, isWindowsServerOs, rolesNotInstalled, WINDOWS_FEATURE_ROLES } from "@/lib/windows-roles"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { sourcePackageToShow } from "@/lib/remediation"
-import { type FixSourceCounts } from "@/lib/fix-source"
+import { DISTRO_DATA_OPTIONS, distroDataKey, type DistroData, type DistroDataCounts, type FixSourceCounts } from "@/lib/fix-source"
+import { useAlertView } from "@/components/assets/alert-view"
+import { countUnitNote } from "@/lib/count-unit"
+import { AlertSummaryBadges } from "@/components/alerts/alert-summary-badges"
 import { FixSourceCountsCell } from "@/components/alerts/fix-source-badge"
 import { ArrowUpDown, ChevronDown, ChevronRight, ExternalLink, Pencil, Trash2, X } from "lucide-react"
 import Link from "next/link"
@@ -89,6 +92,8 @@ type PackageRow = {
   alertSeverities: { critical: number; high: number; medium: number; low: number; na: number }
   /** AlmaLinux / Rocky Linux: the open alerts' fixes by whose advisory they rest on (lib/fix-source.ts). */
   fixSources?: FixSourceCounts
+  /** AlmaLinux / Rocky Linux: whether a finding of the package rests on the distro's own advisory, or all on Red Hat's data (lib/fix-source.ts packageDistroData). */
+  distroData?: DistroData | null
 }
 
 /**
@@ -781,7 +786,30 @@ function buildColumns(assetId: string, showFixSource: boolean): ColumnDef<Packag
   ]
 }
 
-export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: string }) {
+/**
+ * Beside the Distro data filter while it is set: the Open Alert Summary of the open alerts the
+ * choice itself takes in, counted as the page's Binary / Source switch says, each badge linking to
+ * them on the Alerts list. The filter narrows packages, which can also hold alerts of the other
+ * kind; this counts only the alerts of the chosen kind.
+ */
+export function DistroDataSummaryBadges({ assetId, selected, counts }: { assetId: string; selected: ReadonlySet<string>; counts?: DistroDataCounts }) {
+  const { view } = useAlertView()
+  const key = distroDataKey(selected)
+  const c = key ? counts?.[key] : undefined
+  if (!c) return null
+  const s = view === "source" ? c.source : c.binary
+  const label = DISTRO_DATA_OPTIONS.filter((o) => selected.has(o.value)).map((o) => o.label).join(" or ")
+  return (
+    <div className="ml-auto flex items-center gap-2" title={`${label}: the open alerts of this kind only. ${countUnitNote(view)}`}>
+      <span className="text-xs text-muted-foreground whitespace-nowrap">
+        {s.total.toLocaleString()} {view === "source" ? (s.total === 1 ? "finding" : "findings") : (s.total === 1 ? "alert" : "alerts")}
+      </span>
+      <AlertSummaryBadges summary={s.summary} kevCount={s.kevCount} assetId={assetId} filter={`&distroData=${key}`} />
+    </div>
+  )
+}
+
+export function PackagesTable({ data, assetId, distroDataCounts }: { data: PackageRow[]; assetId: string; distroDataCounts?: DistroDataCounts }) {
   // Only an asset with AlmaLinux or Rocky Linux packages has fix sources to show.
   const showFixSource = useMemo(() => data.some((p) => p.fixSources), [data])
   const columns = useMemo(() => buildColumns(assetId, showFixSource), [assetId, showFixSource])
@@ -794,6 +822,9 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
   const [licenseFilter, setLicenseFilter] = useState<Set<string>>(new Set())
   const [inUseFilter, setInUseFilter] = useState<Set<string>>(new Set())
   const [usedByFilter, setUsedByFilter] = useState<Set<string>>(new Set())
+  const [distroDataFilter, setDistroDataFilter] = useState<Set<string>>(new Set())
+  // Only an asset with AlmaLinux or Rocky Linux alerts has it.
+  const hasDistroData = useMemo(() => data.some((p) => p.distroData), [data])
 
   const ecosystemOptions = useMemo(() =>
     [...new Set(data.map(p => p.ecosystem))].sort().map(v => ({ value: v, label: v || "Other" })),
@@ -843,10 +874,11 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
       if (!inUseFilter.has(value) && !(inUseFilter.has("restart") && p.needsRestart)) return false
     }
     if (usedByFilter.size > 0 && !(p.usedBy ?? []).some(u => usedByFilter.has(u))) return false
+    if (distroDataFilter.size > 0 && !(p.distroData && distroDataFilter.has(p.distroData))) return false
     return true
-  }), [data, ecosystemFilter, sourceFilter, sourcePackageFilter, directFilter, scopeFilter, licenseFilter, inUseFilter, usedByFilter])
+  }), [data, ecosystemFilter, sourceFilter, sourcePackageFilter, directFilter, scopeFilter, licenseFilter, inUseFilter, usedByFilter, distroDataFilter])
 
-  const hasFilter = ecosystemFilter.size > 0 || sourceFilter.size > 0 || sourcePackageFilter.size > 0 || directFilter.size > 0 || scopeFilter.size > 0 || licenseFilter.size > 0 || inUseFilter.size > 0 || usedByFilter.size > 0
+  const hasFilter = ecosystemFilter.size > 0 || sourceFilter.size > 0 || sourcePackageFilter.size > 0 || directFilter.size > 0 || scopeFilter.size > 0 || licenseFilter.size > 0 || inUseFilter.size > 0 || usedByFilter.size > 0 || distroDataFilter.size > 0
 
   return (
     <div className="space-y-3">
@@ -893,6 +925,14 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
             searchable
           />
         )}
+        {hasDistroData && (
+          <DataTableFacetedFilter
+            title="Distro data"
+            options={DISTRO_DATA_OPTIONS}
+            selected={distroDataFilter}
+            onSelectedChange={setDistroDataFilter}
+          />
+        )}
         <DataTableFacetedFilter
           title="Scope"
           options={scopeOptions}
@@ -908,10 +948,11 @@ export function PackagesTable({ data, assetId }: { data: PackageRow[]; assetId: 
         />
         {hasFilter && (
           <Button variant="ghost" size="sm"
-            onClick={() => { setEcosystemFilter(new Set()); setSourceFilter(new Set()); setSourcePackageFilter(new Set()); setDirectFilter(new Set()); setScopeFilter(new Set()); setLicenseFilter(new Set()); setInUseFilter(new Set()); setUsedByFilter(new Set()) }}>
+            onClick={() => { setEcosystemFilter(new Set()); setSourceFilter(new Set()); setSourcePackageFilter(new Set()); setDirectFilter(new Set()); setScopeFilter(new Set()); setLicenseFilter(new Set()); setInUseFilter(new Set()); setUsedByFilter(new Set()); setDistroDataFilter(new Set()) }}>
             Reset <X className="ml-1 size-4" />
           </Button>
         )}
+        <DistroDataSummaryBadges assetId={assetId} selected={distroDataFilter} counts={distroDataCounts} />
       </div>
       <DataTable
         columns={columns}

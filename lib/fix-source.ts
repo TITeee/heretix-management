@@ -15,6 +15,8 @@
  * advisory id among the aliases is one that matched this package.
  */
 
+import { alertSummary, findingSummary, type FindingAlert } from "@/lib/source-view"
+
 export type FixSource = "distro" | "red_hat"
 
 type Distro = { name: string; prefix: string }
@@ -63,6 +65,77 @@ export function fixSourceOf(a: { ecosystem: string; fixedVersion?: string | null
   if (!a.fixedVersion || a.distroAdvisory === undefined || !distroOf(a.ecosystem)) return null
   return a.distroAdvisory ? "distro" : "red_hat"
 }
+
+/**
+ * Whether an AlmaLinux or Rocky Linux finding rests on the distro's own data or on Red Hat's
+ * alone. The distro publishes advisories for what it fixed, so "distro" is a finding its own
+ * advisory names (and `dnf updateinfo` lists); "red_hat" is every other one: a fix only Red
+ * Hat's advisory names, and every finding with no fix, which Red Hat's VEX alone reports.
+ * Null for any other ecosystem, and when the caller did not load `distroAdvisory`.
+ */
+export type DistroData = "distro" | "red_hat"
+
+export function distroDataOf(a: { ecosystem: string; distroAdvisory?: string | null }): DistroData | null {
+  if (a.distroAdvisory === undefined || !distroOf(a.ecosystem)) return null
+  return a.distroAdvisory ? "distro" : "red_hat"
+}
+
+/** The choices of the "Distro data" filter (Alerts list, an asset's Packages tab). */
+export const DISTRO_DATA_OPTIONS: { value: DistroData; label: string }[] = [
+  { value: "distro", label: "Distro advisory" },
+  { value: "red_hat", label: "Red Hat only" },
+]
+
+/**
+ * A package's "Distro data" value from its open alerts: "distro" when the distro's own advisory
+ * names at least one of its findings, "red_hat" when it has AlmaLinux / Rocky Linux alerts and
+ * none does, null when it has none. A package is one or the other, never both.
+ */
+export function packageDistroData<A extends { ecosystem: string; distroAdvisory: string | null }>(alerts: A[]): DistroData | null {
+  let result: DistroData | null = null
+  for (const a of alerts) {
+    const d = distroDataOf(a)
+    if (d === "distro") return "distro"
+    if (d === "red_hat") result = "red_hat"
+  }
+  return result
+}
+
+/** The "Distro data" value of a group of packages (a source package's binaries), by the same rule. */
+export function mergeDistroData(values: (DistroData | null | undefined)[]): DistroData | null {
+  if (values.includes("distro")) return "distro"
+  return values.includes("red_hat") ? "red_hat" : null
+}
+
+/**
+ * The Open Alert Summary of what a choice of the "Distro data" filter takes in: its open alerts by
+ * severity tier and on KEV, counted per binary package (every alert) and per source package
+ * (findings, the Alerts list's rows). Keyed by the choice, "distro", "red_hat" or both
+ * ("distro,red_hat", in DISTRO_DATA_OPTIONS order).
+ */
+export type DistroDataSummary = { summary: Record<string, number>; kevCount: number; total: number }
+export type DistroDataCounts = Record<string, { binary: DistroDataSummary; source: DistroDataSummary }>
+
+export function countDistroData<A extends FindingAlert & { ecosystem: string; distroAdvisory: string | null }>(alerts: A[]): DistroDataCounts {
+  const choices = [["distro"], ["red_hat"], ["distro", "red_hat"]] as const
+  const counts: DistroDataCounts = {}
+  for (const choice of choices) {
+    const taken = alerts.filter((a) => {
+      const d = distroDataOf(a)
+      return !!d && (choice as readonly string[]).includes(d)
+    })
+    counts[choice.join(",")] = { binary: alertSummary(taken), source: findingSummary(taken) }
+  }
+  return counts
+}
+
+/** The countDistroData() key of a filter selection. */
+export function distroDataKey(selected: ReadonlySet<string>): string {
+  return DISTRO_DATA_OPTIONS.map((o) => o.value).filter((v) => selected.has(v)).join(",")
+}
+
+/** The ecosystem prefixes distroDataOf() applies to, for a query that filters by it. */
+export const DISTRO_DATA_ECOSYSTEM_PREFIXES = Object.keys(DISTROS)
 
 /** The advisory's page on the distro's errata site. */
 export function distroAdvisoryUrl(ecosystem: string, id: string): string | null {

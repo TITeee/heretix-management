@@ -57,6 +57,16 @@ export function findingsBySource(alerts: FindingAlert[]): Record<string, Severit
 
 const SUMMARY_KEY: Record<SeverityTier, string> = { critical: "CRITICAL", high: "HIGH", medium: "MEDIUM", low: "LOW", na: "UNKNOWN" }
 
+/** The Open Alert Summary's numbers (AlertSummary keys) counted per binary package: every alert. */
+export function alertSummary(alerts: FindingAlert[]): { summary: Record<string, number>; kevCount: number; total: number } {
+  const summary: Record<string, number> = {}
+  for (const a of alerts) {
+    const key = SUMMARY_KEY[getAlertSeverityTier(a.severity, a.cvssScore)]
+    summary[key] = (summary[key] ?? 0) + 1
+  }
+  return { summary, kevCount: alerts.filter((a) => a.isKev).length, total: alerts.length }
+}
+
 /** The Open Alert Summary's numbers (AlertSummary keys) counted as findings. */
 export function findingSummary(alerts: FindingAlert[]): { summary: Record<string, number>; kevCount: number; total: number } {
   const summary: Record<string, number> = {}

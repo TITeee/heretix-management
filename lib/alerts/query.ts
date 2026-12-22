@@ -17,6 +17,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { dateRangeInstants } from "@/lib/date-range"
 import { escapeLike } from "@/lib/like"
+import { DISTRO_DATA_ECOSYSTEM_PREFIXES } from "@/lib/fix-source"
 import type { Alert } from "@/lib/alerts/list-filters"
 import { NONE, type AlertQuery, type SortColumn } from "@/lib/alerts/query-params"
 
@@ -113,6 +114,16 @@ export function alertConditions(q: AlertQuery, now: Date): Prisma.Sql[] {
     if (statuses.length) d.push(Prisma.sql`a."fixStatus" IN (${inList(statuses)})`)
     if (q.fixStatuses.includes(NONE)) d.push(Prisma.sql`(a."fixStatus" IS NULL OR a."fixStatus" = '')`)
     c.push(Prisma.sql`(${Prisma.join(d, " OR ")})`)
+  }
+  // Only AlmaLinux and Rocky Linux alerts have it; both choices is every one of them.
+  if (q.distroData.length) {
+    const ecosystems = Prisma.join(DISTRO_DATA_ECOSYSTEM_PREFIXES.map((p) => Prisma.sql`a."ecosystem" LIKE ${escapeLike(p) + "%"}`), " OR ")
+    c.push(Prisma.sql`(${ecosystems})`)
+    if (q.distroData.length === 1) {
+      c.push(q.distroData[0] === "distro"
+        ? Prisma.sql`(a."distroAdvisory" IS NOT NULL AND a."distroAdvisory" <> '')`
+        : Prisma.sql`(a."distroAdvisory" IS NULL OR a."distroAdvisory" = '')`)
+    }
   }
   // Both choices is no filter, as for inventories.
   if (q.fixes.length === 1) {

@@ -7,6 +7,7 @@
 import { getAlertSeverityTier } from "@/lib/severity"
 import { getSlaStatus } from "@/lib/sla"
 import { distroPriorityLabel } from "@/lib/distro-priority"
+import { distroDataOf } from "@/lib/fix-source"
 
 export type Alert = {
   id: string
@@ -85,6 +86,8 @@ export type ListFilters = {
   fix: Set<string>
   /** "yes", "no" or "unknown": whether a running process had the package loaded (Package.inUse). */
   inUse: Set<string>
+  /** AlmaLinux / Rocky Linux: "distro" or "red_hat" (lib/fix-source.ts distroDataOf); any other alert does not match. */
+  distroData?: Set<string>
 }
 
 /** The In use filter value of an alert: its package's inUse, "unknown" when null or the package is gone. */
@@ -124,6 +127,10 @@ export function matchesListFilters(alert: Alert, f: ListFilters, now: Date = new
   if (f.fixStatus.size > 0 && !f.fixStatus.has(alert.fixStatus || NONE_OPTION)) return false
   if (f.fix.size > 0 && !f.fix.has(alert.fixedVersion ? "available" : "none")) return false
   if (f.inUse.size > 0 && !f.inUse.has(inUseValue(alert))) return false
+  if (f.distroData && f.distroData.size > 0) {
+    const d = distroDataOf({ ecosystem: alert.ecosystem, distroAdvisory: alert.distroAdvisory ?? null })
+    if (!d || !f.distroData.has(d)) return false
+  }
   return true
 }
 

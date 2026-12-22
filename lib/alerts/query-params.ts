@@ -38,6 +38,7 @@ const DEPENDENCIES = ["direct", "indirect"] as const
 const INVENTORIES = ["present", "missing"] as const
 const FIXES = ["available", "none"] as const
 const IN_USES = ["yes", "no", "unknown"] as const
+const DISTRO_DATA = ["distro", "red_hat"] as const
 const DUE_STATUSES: SlaStatus[] = ["overdue", "urgent", "warning", "ok", "unscored"]
 
 export type AlertQuery = {
@@ -70,6 +71,8 @@ export type AlertQuery = {
   fixes: (typeof FIXES)[number][]
   /** Whether a running process had the alert's package loaded (Package.inUse): yes, no, or not determined. */
   inUses: (typeof IN_USES)[number][]
+  /** AlmaLinux / Rocky Linux: whether the finding rests on the distro's own advisory or on Red Hat's data alone (lib/fix-source.ts distroDataOf). */
+  distroData: (typeof DISTRO_DATA)[number][]
   /** When the alert was detected: a UTC day or an ISO instant at each end, either may be open. */
   detectedFrom: string | null
   detectedTo: string | null
@@ -142,6 +145,7 @@ export function parseAlertQuery(params: Params): AlertQuery {
     fixStatuses: list(params, "fixStatus"),
     fixes: oneOf(list(params, "fix"), FIXES),
     inUses: oneOf(list(params, "inUse"), IN_USES),
+    distroData: oneOf(list(params, "distroData"), DISTRO_DATA),
     detectedFrom: parseDateBound(get(params, "detectedFrom")),
     detectedTo: parseDateBound(get(params, "detectedTo")),
   }
@@ -169,6 +173,7 @@ export function alertQueryToSearchParams(q: AlertQuery): URLSearchParams {
   set("fixStatus", q.fixStatuses)
   set("fix", q.fixes)
   set("inUse", q.inUses)
+  set("distroData", q.distroData)
   if (q.detectedFrom) p.set("detectedFrom", q.detectedFrom)
   if (q.detectedTo) p.set("detectedTo", q.detectedTo)
   if (q.packageName) p.set("packageName", q.packageName)

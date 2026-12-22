@@ -32,7 +32,13 @@ function severityColor(s: string): string {
 // assets (or many packages), and /alerts has no filter that means "any of
 // these," so linking there would either be wrong or need a filter that
 // doesn't exist yet.
-export function AlertSummaryBadges({ summary, kevCount, assetId }: { summary: AlertSummary; kevCount?: number; assetId?: string }) {
+export function AlertSummaryBadges({ summary, kevCount, assetId, filter = "" }: {
+  summary: AlertSummary
+  kevCount?: number
+  assetId?: string
+  /** More of the Alerts list's URL parameters for the links, for counts of a narrower set ("&distroData=distro"). */
+  filter?: string
+}) {
   function wrap(key: string, href: string, badge: ReactNode) {
     if (!assetId) return <span key={key}>{badge}</span>
     return (
@@ -46,7 +52,7 @@ export function AlertSummaryBadges({ summary, kevCount, assetId }: { summary: Al
     <div className="flex items-center gap-2 flex-wrap">
       {SEVERITY_ORDER.map(s => wrap(
         s,
-        `/alerts?assetId=${assetId}&severity=${s}`,
+        `/alerts?assetId=${assetId}&severity=${s}${filter}`,
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold"
           style={{ backgroundColor: severityColor(s), color: s === "UNKNOWN" ? "#374151" : "#fff" }}
@@ -56,7 +62,7 @@ export function AlertSummaryBadges({ summary, kevCount, assetId }: { summary: Al
       ))}
       {kevCount !== undefined && wrap(
         "KEV",
-        `/alerts?assetId=${assetId}&kev=1`,
+        `/alerts?assetId=${assetId}&kev=1${filter}`,
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold text-white"
           style={{ backgroundColor: SEVERITY_COLORS.critical }}

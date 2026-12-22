@@ -22,7 +22,7 @@ import { PackagesView } from "./source-packages-table"
 import { AlertSummaryBlock, AlertViewProvider, AlertViewToggle, OpenAlertsButton } from "@/components/assets/alert-view"
 import { readCountUnit } from "@/lib/count-unit-server"
 import { findingSummary, findingsBySource, sourceOfAlert } from "@/lib/source-view"
-import { countFixSources, countFixSourcesByFinding, distroName } from "@/lib/fix-source"
+import { countDistroData, countFixSources, countFixSourcesByFinding, distroName, packageDistroData } from "@/lib/fix-source"
 import { ScanHistoryModal } from "./scan-history-modal"
 import { PackageHistoryModal } from "./package-history-modal"
 import { DependencyGraphLoader } from "./dependency-graph-loader"
@@ -147,6 +147,9 @@ export default async function AssetDetailPage({
   // AlmaLinux / Rocky Linux: whose advisory each fix rests on (lib/fix-source.ts), per package
   // and, counted as findings, per source package. Empty for any other asset.
   const pkgFixSources = countFixSources(alertRows, (a) => `${a.packageName}::${a.packageVersion}`)
+  const pkgAlerts = Map.groupBy(alertRows, (a) => `${a.packageName}::${a.packageVersion}`)
+  // What the Packages tab's Distro data filter takes in, for its link to the Alerts list.
+  const distroDataCounts = alertRows.some((a) => distroName(a.ecosystem)) ? countDistroData(alertRows) : undefined
   const sourceFixSources = countFixSourcesByFinding(alertRows, sourceOfAlert)
   const fixSourceEcosystem = alertRows.find((a) => distroName(a.ecosystem))?.ecosystem
   const fixSources = fixSourceEcosystem && sourceFixSources.size > 0
@@ -165,6 +168,7 @@ export default async function AssetDetailPage({
       alertCount: s.critical + s.high + s.medium + s.low + s.na,
       alertSeverities: s,
       fixSources: pkgFixSources.get(`${p.name}::${p.version}`),
+      distroData: packageDistroData(pkgAlerts.get(`${p.name}::${p.version}`) ?? []),
     }
   })
 
@@ -460,7 +464,7 @@ export default async function AssetDetailPage({
           </TabsContent>
         )}
         <TabsContent value="packages">
-          <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} fixSources={fixSources} /></CardContent></Card>
+          <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} fixSources={fixSources} distroDataCounts={distroDataCounts} /></CardContent></Card>
         </TabsContent>
         <TabsContent value="graph">
           <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>
