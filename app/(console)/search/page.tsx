@@ -26,6 +26,7 @@ import { VulnDetail, NvdTab, OsvTab, AdvisoryTab, CnaTab, hasCnaData } from "@/c
 import { PackageNameInput } from "@/components/package-name-input"
 import { CatalogPairs, CatalogPicker } from "@/components/catalog-picker"
 import type { CatalogListing } from "@/lib/heretix-api"
+import { uncheckedReasons } from "@/lib/no-data"
 import { ADVISORY_VENDORS, FORTINET_PRODUCTS, advisoryVersionHint, getProductsByVendor, shortProductLabel, type AdvisoryVendor } from "@/lib/advisory-products"
 import { distroPriorityLabel } from "@/lib/distro-priority"
 
@@ -103,6 +104,8 @@ export default function SearchPage() {
   const [results, setResults] = useState<Vuln[] | null>(null)
   // The search stopped at its maximum: more matched than results holds.
   const [truncated, setTruncated] = useState(false)
+  // Why heretix-api could not judge what was searched, when it could not.
+  const [unchecked, setUnchecked] = useState<string[]>([])
   const [visibleCount, setVisibleCount] = useState(RESULTS_PAGE)
   // The ecosystem the results were searched in, which names whose rating distroPriority is.
   const [searchedEcosystem, setSearchedEcosystem] = useState<string | null>(null)
@@ -181,6 +184,7 @@ export default function SearchPage() {
       })
       setResults(deduped)
       setTruncated(data.truncated === true)
+      setUnchecked(uncheckedReasons(data.coverage))
       setVisibleCount(RESULTS_PAGE)
       setSearchedEcosystem(mode === "advisory" ? "advisory" : mode === "package" && ecosystem !== "All" ? ecosystem : null)
       if (data.parsed) setCpeParsed(data.parsed)
@@ -427,8 +431,16 @@ export default function SearchPage() {
               ? `More than ${results.length.toLocaleString()} results; showing ${results.length.toLocaleString()}. Enter a version to narrow the search.`
               : `${results.length.toLocaleString()} result(s)`}
           </p>
+          {unchecked.length > 0 && (
+            <div className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/40">
+              <p className="font-medium text-amber-900 dark:text-amber-200">Could not be checked</p>
+              {unchecked.map((reason) => (
+                <p key={reason} className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">{reason}</p>
+              ))}
+            </div>
+          )}
           {results.length === 0 ? (
-            <p className="text-sm">No vulnerabilities found.</p>
+            unchecked.length === 0 && <p className="text-sm">No vulnerabilities found.</p>
           ) : (
             results.slice(0, visibleCount).map((v) => (
               <Card key={v.id ?? v.externalId ?? vulnId} className="cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => handleCardClick(v.externalId ?? vulnId.trim())}>

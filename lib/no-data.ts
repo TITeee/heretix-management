@@ -53,3 +53,13 @@ export function parseUnknownBuilds(value: unknown): UnknownBuild[] {
 export function groupUnknownBuilds(builds: UnknownBuild[]): { reason: string; builds: UnknownBuild[] }[] {
   return [...Map.groupBy(builds, (b) => b.reason)].map(([reason, group]) => ({ reason, builds: group }))
 }
+
+/** Why a search could not judge what was asked about (heretix-api's `coverage`), one sentence each; empty when it could. */
+export function uncheckedReasons(coverage: unknown): string[] {
+  const c = (coverage ?? {}) as { noData?: unknown; unknownBuild?: unknown }
+  return [
+    ...groupUnknownBuilds(parseUnknownBuilds(c.unknownBuild)).map((g) => g.reason),
+    ...parseNoData(c.noData).map((n) =>
+      `heretix-api has no data loaded for ${n.ecosystem} (Dashboard, OSV Ecosystems), so an empty result says nothing.`),
+  ]
+}

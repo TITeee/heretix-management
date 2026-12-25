@@ -222,6 +222,12 @@ describe("searchAllVulnerabilities", () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain("offset=500")
   })
 
+  it("passes on what heretix-api says it could not judge", async () => {
+    const coverage = { noData: [], unknownBuild: [{ package: "Windows 11", version: "", reason: "no data" }] }
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ results: [], coverage }) })))
+    expect(await searchAllVulnerabilities({ package: "Windows 11", ecosystem: "advisory" })).toEqual({ results: [], truncated: false, coverage })
+  })
+
   it("stops at the maximum and says whether more were left out", async () => {
     // Windows Server 2022 never updated: 5,157 findings.
     serve(5_157)

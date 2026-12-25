@@ -107,6 +107,9 @@ export type NoDataEcosystem = { ecosystem: string; packages: number }
  */
 export type UnknownBuild = { package: string; version: string; reason: string }
 
+/** What an empty result of a search does not mean; absent from a heretix-api that does not say. */
+export type SearchCoverage = { noData?: NoDataEcosystem[]; unknownBuild?: UnknownBuild[] }
+
 // heretix-api runs only a few batch searches at once and answers another with 429 and
 // a Retry-After. Scans send one after another, so this is met only when several run
 // together; waiting for a free slot is better than failing the scan.
@@ -244,16 +247,20 @@ export async function searchAllVulnerabilities(params: {
   package?: string
   version?: string
   ecosystem?: string
-}): Promise<{ results: unknown[]; truncated: boolean }> {
+}): Promise<{ results: unknown[]; truncated: boolean; coverage?: SearchCoverage }> {
   const results: unknown[] = []
+  let coverage: SearchCoverage | undefined
   for (let offset = 0; offset < SEARCH_MAX_RESULTS; offset += SEARCH_PAGE_SIZE) {
-    const page: unknown[] = (await searchVulnerabilities({ ...params, limit: SEARCH_PAGE_SIZE, offset })).results ?? []
+    const data = await searchVulnerabilities({ ...params, limit: SEARCH_PAGE_SIZE, offset })
+    const page: unknown[] = data.results ?? []
+    // The same on every page.
+    coverage ??= data.coverage
     results.push(...page)
-    if (page.length < SEARCH_PAGE_SIZE) return { results, truncated: false }
+    if (page.length < SEARCH_PAGE_SIZE) return { results, truncated: false, coverage }
   }
   // Exactly at the maximum: one more result says whether anything was left out.
   const beyond: unknown[] = (await searchVulnerabilities({ ...params, limit: 1, offset: SEARCH_MAX_RESULTS })).results ?? []
-  return { results, truncated: beyond.length > 0 }
+  return { results, truncated: beyond.length > 0, coverage }
 }
 
 /** A suggested name and where heretix-api found it, so a name is never an unexplained guess. */

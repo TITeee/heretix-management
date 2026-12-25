@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { groupUnknownBuilds, isUnsearchableEcosystem, mergeNoData, noDataList, parseNoData, parseUnknownBuilds, splitNoData } from "./no-data"
+import { groupUnknownBuilds, isUnsearchableEcosystem, mergeNoData, noDataList, parseNoData, parseUnknownBuilds, splitNoData, uncheckedReasons } from "./no-data"
 
 describe("no-data helpers", () => {
   it("adds the batches of a scan together, most packages first", () => {
@@ -47,5 +47,22 @@ describe("unknown builds", () => {
       { reason: "no fix on record", builds: [exchange] },
     ])
     expect(groupUnknownBuilds([])).toEqual([])
+  })
+})
+
+describe("uncheckedReasons", () => {
+  it("gives each reason once, and names an ecosystem with nothing loaded", () => {
+    const reasons = uncheckedReasons({
+      noData: [{ ecosystem: "npm", packages: 1 }],
+      unknownBuild: [{ package: "a", version: "1", reason: "same" }, { package: "b", version: "1", reason: "same" }],
+    })
+    expect(reasons).toHaveLength(2)
+    expect(reasons[0]).toBe("same")
+    expect(reasons[1]).toContain("no data loaded for npm")
+  })
+
+  it("is empty when everything could be judged, or heretix-api does not say", () => {
+    expect(uncheckedReasons({ noData: [] })).toEqual([])
+    expect(uncheckedReasons(undefined)).toEqual([])
   })
 })

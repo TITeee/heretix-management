@@ -20,6 +20,7 @@ import { ADVISORY_VENDORS, advisoryVersionHint, getProductsByVendor, type Adviso
 import { PackageNameInput } from "@/components/package-name-input"
 import { CatalogPicker } from "@/components/catalog-picker"
 import type { CatalogListing } from "@/lib/heretix-api"
+import { uncheckedReasons } from "@/lib/no-data"
 
 const ECOSYSTEMS = [
   "Ubuntu:20.04:LTS",
@@ -66,6 +67,8 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
   const [vulnCount, setVulnCount] = useState<number | "error" | null>(null)
   // The search stopped at its maximum, so vulnCount is a lower bound.
   const [vulnCountMore, setVulnCountMore] = useState(false)
+  // Why heretix-api could not judge the version, when it could not.
+  const [unchecked, setUnchecked] = useState<string[]>([])
   const [searching, setSearching] = useState(false)
 
   // CPE tab state
@@ -106,6 +109,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
       const results: unknown[] = data.results ?? []
       const seen = new Set<string>()
       setVulnCountMore(data.truncated === true)
+      setUnchecked(uncheckedReasons(data.coverage))
       setVulnCount(results.filter((v: unknown) => {
         const id = (v as { id: string }).id
         return !seen.has(id) && seen.add(id)
@@ -331,14 +335,19 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
                 </Button>
               </div>
               {vulnCount !== null && (
-                <p className={`text-sm font-medium ${vulnCount === "error" ? "text-destructive" : "text-green-600"}`}>
+                <p className={`text-sm font-medium ${vulnCount === "error" ? "text-destructive" : unchecked.length > 0 ? "text-amber-700 dark:text-amber-400" : "text-green-600"}`}>
                   {vulnCount === "error"
                     ? "Could not connect to API. Check Settings."
                     : vulnCount > 0
                       ? `${vulnCount}${vulnCountMore ? "+" : ""} vulnerabilit${vulnCount === 1 && !vulnCountMore ? "y" : "ies"} found`
-                      : "No vulnerabilities found"}
+                      : unchecked.length > 0
+                        ? "Could not be checked"
+                        : "No vulnerabilities found"}
                 </p>
               )}
+              {vulnCount !== null && vulnCount !== "error" && unchecked.map((reason) => (
+                <p key={reason} className="text-xs text-muted-foreground">{reason}</p>
+              ))}
             </DialogFooter>
           </TabsContent>
           <TabsContent value="cpe" className="space-y-4 pt-4">
