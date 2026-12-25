@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isUnsearchableEcosystem, mergeNoData, noDataList, parseNoData, splitNoData } from "./no-data"
+import { groupUnknownBuilds, isUnsearchableEcosystem, mergeNoData, noDataList, parseNoData, parseUnknownBuilds, splitNoData } from "./no-data"
 
 describe("no-data helpers", () => {
   it("adds the batches of a scan together, most packages first", () => {
@@ -26,5 +26,26 @@ describe("no-data helpers", () => {
       notLoaded: [{ ecosystem: "Go", packages: 4 }],
       notSearchable: [{ ecosystem: "generic", packages: 3 }, { ecosystem: "pear", packages: 5 }],
     })
+  })
+})
+
+describe("unknown builds", () => {
+  const build = (name: string, reason: string) => ({ package: name, version: "1.0.0", reason })
+
+  it("reads back only well-formed entries", () => {
+    const good = build("Windows Server 2012 R2", "no data")
+    expect(parseUnknownBuilds([good, { package: "x", version: "1" }, null, "y"])).toEqual([good])
+    expect(parseUnknownBuilds(null)).toEqual([])
+  })
+
+  it("groups the builds that share a reason, in the order the reasons come", () => {
+    const os = build("Windows Server 2022", "not loaded")
+    const exchange = build("Microsoft Exchange Server", "no fix on record")
+    const dotnet = build("Microsoft .NET Framework 4.8 on Windows Server 2022", "not loaded")
+    expect(groupUnknownBuilds([os, exchange, dotnet])).toEqual([
+      { reason: "not loaded", builds: [os, dotnet] },
+      { reason: "no fix on record", builds: [exchange] },
+    ])
+    expect(groupUnknownBuilds([])).toEqual([])
   })
 })

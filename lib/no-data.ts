@@ -48,3 +48,8 @@ export function parseUnknownBuilds(value: unknown): UnknownBuild[] {
     (v): v is UnknownBuild => !!v && typeof v.package === "string" && typeof v.version === "string" && typeof v.reason === "string",
   )
 }
+
+/** The builds by reason, in the order the reasons first come: a server's OS and its .NET Framework often share one. */
+export function groupUnknownBuilds(builds: UnknownBuild[]): { reason: string; builds: UnknownBuild[] }[] {
+  return [...Map.groupBy(builds, (b) => b.reason)].map(([reason, group]) => ({ reason, builds: group }))
+}

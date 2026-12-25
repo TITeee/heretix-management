@@ -1,4 +1,4 @@
-import { parseNoData, parseUnknownBuilds, splitNoData } from "@/lib/no-data"
+import { groupUnknownBuilds, parseNoData, parseUnknownBuilds, splitNoData } from "@/lib/no-data"
 import { prisma } from "@/lib/db"
 import { notFound } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -178,7 +178,7 @@ export default async function AssetDetailPage({
 
   // Ecosystems the latest completed scan found heretix-api has no data for.
   const { notLoaded: noDataEcosystems, notSearchable } = splitNoData(parseNoData(asset.scanJobs.find((j) => j.status === "completed")?.noDataEcosystems))
-  // Builds the latest completed scan could not judge (heretix-api has no fix on record for their update).
+  // Builds the latest completed scan could not judge, with heretix-api's reason for each.
   const unknownBuilds = parseUnknownBuilds(asset.scanJobs.find((j) => j.status === "completed")?.unknownBuilds)
 
   const tags = asset.assetTags
@@ -360,16 +360,21 @@ export default async function AssetDetailPage({
             {unknownBuilds.length === 1 ? "1 build" : `${unknownBuilds.length} builds`} could not be checked
           </p>
           <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
-            heretix-api has no fix on record for the update these builds belong to (for example an Exchange cumulative update that is out of support),
-            so having no alerts for them does not mean they are safe. Their existing alerts are left open.
+            Having no alerts for {unknownBuilds.length === 1 ? "it" : "them"} does not mean {unknownBuilds.length === 1 ? "it is" : "they are"} safe.
+            Existing alerts are left open.
           </p>
-          <ul className="mt-2 space-y-0.5 text-xs">
-            {unknownBuilds.map((b) => (
-              <li key={`${b.package}@${b.version}`}>
-                <span className="font-mono">{b.package} {b.version}</span>
-              </li>
-            ))}
-          </ul>
+          {groupUnknownBuilds(unknownBuilds).map((g) => (
+            <div key={g.reason} className="mt-2 text-xs">
+              <ul className="space-y-0.5">
+                {g.builds.map((b) => (
+                  <li key={`${b.package}@${b.version}`}>
+                    <span className="font-mono">{b.package} {b.version}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-0.5 text-muted-foreground">{g.reason}</p>
+            </div>
+          ))}
         </div>
       )}
 

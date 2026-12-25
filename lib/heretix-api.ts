@@ -101,7 +101,10 @@ export type BatchResultItem = {
 /** An ecosystem heretix-api has no data for, and how many of the searched packages belong to it. */
 export type NoDataEcosystem = { ecosystem: string; packages: number }
 
-/** A build heretix-api cannot judge: its cumulative update has no fix on record (`coverage.unknownBuild`). */
+/**
+ * A build heretix-api cannot judge, and why (`coverage.unknownBuild`): an Exchange cumulative update with no fix
+ * on record, a Windows release it has no data for, Microsoft data not loaded yet, ...
+ */
 export type UnknownBuild = { package: string; version: string; reason: string }
 
 // heretix-api runs only a few batch searches at once and answers another with 429 and
