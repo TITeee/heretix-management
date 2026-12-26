@@ -6,6 +6,7 @@ import { DataTableFacetedFilter } from "@/components/data-table/data-table-facet
 import { ColumnDef } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { PackageAlertBadges } from "@/components/alerts/package-alert-badges"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -24,7 +25,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { SEVERITY_COLORS } from "@/lib/severity"
 import { DOMAIN_CONTROLLER_FEATURE, isWindowsServerOs, rolesNotInstalled, WINDOWS_FEATURE_ROLES } from "@/lib/windows-roles"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { sourcePackageToShow } from "@/lib/remediation"
@@ -33,8 +33,7 @@ import { useAlertView } from "@/components/assets/alert-view"
 import { countUnitNote } from "@/lib/count-unit"
 import { AlertSummaryBadges } from "@/components/alerts/alert-summary-badges"
 import { FixSourceCountsCell } from "@/components/alerts/fix-source-badge"
-import { ArrowUpDown, ChevronDown, ChevronRight, ExternalLink, Pencil, Trash2, X } from "lucide-react"
-import Link from "next/link"
+import { ArrowUpDown, ChevronDown, ChevronRight, Pencil, Trash2, X } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 
@@ -751,26 +750,9 @@ function buildColumns(assetId: string, showFixSource: boolean): ColumnDef<Packag
         return s.critical * 1_000_000 + s.high * 10_000 + s.medium * 100 + s.low
       },
       header: sortableHeader("Alerts"),
-      cell: ({ row }) => {
-        const { critical, high, medium, low, na } = row.original.alertSeverities
-        const count = row.original.alertCount
-        if (count === 0) return <Badge variant="outline" className="rounded-md">0</Badge>
-        const severityHref = (severity: string) =>
-          `/alerts?assetId=${assetId}&packageName=${encodeURIComponent(row.original.name)}&packageVersion=${encodeURIComponent(row.original.version)}&severity=${severity}`
-        const totalHref = `/alerts?assetId=${assetId}&packageName=${encodeURIComponent(row.original.name)}&packageVersion=${encodeURIComponent(row.original.version)}`
-        return (
-          <div className="flex items-center gap-1.5 flex-nowrap whitespace-nowrap">
-            {critical > 0 && <Link href={severityHref("CRITICAL")}><Badge style={{ backgroundColor: SEVERITY_COLORS.critical }} className="text-white cursor-pointer rounded-md">{critical}</Badge></Link>}
-            {high > 0 && <Link href={severityHref("HIGH")}><Badge style={{ backgroundColor: SEVERITY_COLORS.high }} className="text-white cursor-pointer rounded-md">{high}</Badge></Link>}
-            {medium > 0 && <Link href={severityHref("MEDIUM")}><Badge style={{ backgroundColor: SEVERITY_COLORS.medium }} className="text-white cursor-pointer rounded-md">{medium}</Badge></Link>}
-            {low > 0 && <Link href={severityHref("LOW")}><Badge style={{ backgroundColor: SEVERITY_COLORS.low }} className="text-white cursor-pointer rounded-md">{low}</Badge></Link>}
-            {na > 0 && <Link href={severityHref("UNKNOWN")}><Badge style={{ backgroundColor: SEVERITY_COLORS.na }} className="text-neutral-900 cursor-pointer rounded-md">{na}</Badge></Link>}
-            <Link href={totalHref} title={`All ${count} alerts for this package`}>
-              <ExternalLink className="h-4 w-4 text-foreground" />
-            </Link>
-          </div>
-        )
-      },
+      cell: ({ row }) => (
+        <PackageAlertBadges assetId={assetId} name={row.original.name} version={row.original.version} counts={row.original.alertSeverities} />
+      ),
     },
     ...(showFixSource ? [fixSourceColumn<PackageRow>((r) => r.fixSources, (r) => r.ecosystem)] : []),
     {

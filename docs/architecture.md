@@ -10,6 +10,7 @@ heretix-management/
 │   ├── (console)/          # Signed-in screens, sharing the sidebar/topbar layout
 │   │   ├── page.tsx        # Dashboard (Overview / Tags tabs)
 │   │   ├── assets/         # Asset list, detail, SBOM / CSV import, manual registration
+│   │   ├── software/       # What is installed across the assets
 │   │   ├── alerts/         # Alert list and Activity
 │   │   ├── tags/           # Tag list and detail
 │   │   ├── search/         # Vulnerability search
@@ -56,6 +57,7 @@ Route handlers are thin: they check the session, parse the request, and call int
 | `lib/retention.ts` | How long the audit log and the scan history are kept, and the daily purge |
 | `lib/url-guard.ts` | SSRF guard for user-supplied outbound URLs (Slack, heretix-api, Anthropic) |
 | `lib/api-token.ts`, `lib/api-auth.ts`, `lib/audit.ts` | Access tokens, token authentication, writing the audit log |
+| `lib/software-query.ts`, `lib/software-list.ts` | The Software page: its URL parameters, and one filtered page of every asset's packages and installed programs |
 | `lib/audit-query.ts`, `lib/audit-list.ts`, `lib/audit-actions.ts`, `lib/audit-export.ts` | The Audit Log page: its URL parameters, one filtered page (or every row, in batches) from the database, the action labels, the Excel and JSON export |
 
 ## Data model

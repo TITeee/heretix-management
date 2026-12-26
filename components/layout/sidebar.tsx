@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { useState, useEffect } from "react"
 import {
   LayoutDashboard,
+  Package,
   Server,
   Bell,
   Search,
@@ -28,6 +29,7 @@ import {
 const navItems = [
   { href: "/",       label: "Dashboard",           icon: LayoutDashboard },
   { href: "/assets", label: "Assets",               icon: Server },
+  { href: "/software", label: "Software",           icon: Package },
   { href: "/tags",   label: "Tags",                 icon: Tag },
   { href: "/alerts", label: "Alerts",               icon: Bell },
   { href: "/search", label: "Vulnerability Search", icon: Search },

@@ -110,6 +110,12 @@ Every row is validated first (vendor and product against the Advisory catalog, u
 
 A row with a new version of a product the asset already has adds a second package; it does not replace the old version. After a firmware update, edit the version on the asset page instead, or remove the old package.
 
+## Finding where something is installed
+
+**Software** in the menu lists the packages and installed programs of every asset, one row per asset. Search by name, source package (`openssl` also finds `libssl3t64`) or publisher, and narrow by part of a version, by type (ecosystem, or installed program) and by asset. Exact names come first until a column is sorted by (versions by the numbers in them, `3.0.9` before `3.0.13`), and the count says on how many assets the matches are. The search, the filters and the order are in the address, so a view can be linked to.
+
+It is for the moment when a vulnerability or a malicious release is known but not yet in the data that scans use, and for programs that are not checked at all. It says **where something is installed, not whether it is vulnerable**: a distribution can fix a vulnerability without changing the upstream version (`3.0.13-0ubuntu3.16`), so versions are not compared. **Alerts** counts the open alerts of the package on that asset, by severity, and links to them; `0` means that no scan has found any, and installed programs say *Not checked*.
+
 ## Uploading from CI
 
 A CI job can upload an SBOM and scan it in one request, with an access token instead of a login.
