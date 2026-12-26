@@ -33,6 +33,7 @@ import { buildAlertSummary, type AlertSummary } from "@/components/alerts/alert-
 import { countSeverityByKey, emptySeverityCounts } from "@/lib/severity"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { ServicesTab } from "./services-tab"
+import { InstalledProgramsTab } from "./installed-programs-tab"
 import { DOMAIN_CONTROLLER_FEATURE, isDomainController } from "@/lib/windows-roles"
 import {
   Breadcrumb,
@@ -45,7 +46,7 @@ import {
 
 // Tabs a link can open (?tab=), as an alert's Dependents tab does; ?focus= picks the
 // package the Dependency Graph starts from.
-const LINKABLE_TABS = ["remediation", "services", "packages", "graph"] as const
+const LINKABLE_TABS = ["remediation", "services", "packages", "programs", "graph"] as const
 
 export default async function AssetDetailPage({
   params,
@@ -88,6 +89,7 @@ export default async function AssetDetailPage({
           findingsReturned: true,
         },
       },
+      installedPrograms: { select: { id: true, name: true, version: true, publisher: true, installedFor: true } },
       _count: { select: { alerts: true } },
       scanJobs: { orderBy: { createdAt: "desc" }, take: 5 },
       packageHistories: { orderBy: { changedAt: "desc" }, take: 50 },
@@ -158,7 +160,11 @@ export default async function AssetDetailPage({
   // The Services tab needs heretix-cli's runtime facts (read from /proc on a host);
   // an image, another scanner's SBOM or an older one has none.
   const hasRuntimeFacts = asset.packages.some(p => p.inUse !== null)
-  const initialTab = (LINKABLE_TABS as readonly string[]).includes(tabParam ?? "") && !(tabParam === "services" && !hasRuntimeFacts)
+  // Only a Windows Server collected with a heretix-cli that lists them has any.
+  const installedPrograms = asset.installedPrograms.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+  const hasPrograms = installedPrograms.length > 0
+  const tabs = LINKABLE_TABS.filter((t) => (t !== "services" || hasRuntimeFacts) && (t !== "programs" || hasPrograms))
+  const initialTab = (tabs as readonly string[]).includes(tabParam ?? "")
     ? tabParam!
     : "remediation"
   const packagesWithAlerts = asset.packages.map(p => {
@@ -441,7 +447,7 @@ export default async function AssetDetailPage({
       <UrlTabs
         key={`${initialTab}:${focusParam ?? ""}`}
         defaultValue={initialTab}
-        values={LINKABLE_TABS.filter((t) => t !== "services" || hasRuntimeFacts)}
+        values={tabs}
         firstValue="remediation"
         drop={["focus"]}
       >
@@ -450,6 +456,7 @@ export default async function AssetDetailPage({
             <TabsTrigger value="remediation">Remediation</TabsTrigger>
             {hasRuntimeFacts && <TabsTrigger value="services">Services</TabsTrigger>}
             <TabsTrigger value="packages">Packages</TabsTrigger>
+            {hasPrograms && <TabsTrigger value="programs">Installed Programs</TabsTrigger>}
             <TabsTrigger value="graph">Dependency Graph</TabsTrigger>
           </TabsList>
           <div className="flex items-center gap-2">
@@ -471,6 +478,11 @@ export default async function AssetDetailPage({
         <TabsContent value="packages">
           <Card><CardContent><PackagesView data={packagesWithAlerts} assetId={id} findings={sourceFindings} fixSources={fixSources} distroDataCounts={distroDataCounts} /></CardContent></Card>
         </TabsContent>
+        {hasPrograms && (
+          <TabsContent value="programs">
+            <Card><CardContent><InstalledProgramsTab programs={installedPrograms} /></CardContent></Card>
+          </TabsContent>
+        )}
         <TabsContent value="graph">
           <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>
         </TabsContent>

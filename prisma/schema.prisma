@@ -35,12 +35,29 @@ model Asset {
   scannedAt        DateTime?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools
   packages         Package[]
+  installedPrograms InstalledProgram[]
   scanJobs         ScanJob[]
   alerts           Alert[]
   packageHistories PackageHistory[]
   assetTags        AssetTag[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
+}
+
+// A program a Windows Server lists as installed, from heretix-cli's SBOM. An inventory only: never
+// scanned, and apart from Package so that nothing counting packages sees it. Replaced as a whole by
+// each import (lib/installed-programs.ts).
+model InstalledProgram {
+  id           String   @id @default(cuid())
+  assetId      String
+  asset        Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  name         String
+  version      String // "" when the program registered none
+  publisher    String?
+  // "All users", or the accounts it is registered for ("DOMAIN\user").
+  installedFor String[] @default([])
+
+  @@unique([assetId, name, version])
 }
 
 model Package {

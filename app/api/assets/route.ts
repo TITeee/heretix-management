@@ -7,6 +7,7 @@ import { diffPackages } from "@/lib/package-diff"
 import { carryForwardAlerts } from "@/lib/alerts"
 import { PURL_TYPE_MAP } from "@/lib/purl"
 import { convertCycloneDXToInventory } from "@/lib/cyclonedx"
+import type { InstalledProgramInput } from "@/lib/installed-programs"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { authenticate } from "@/lib/api-auth"
 import { auditIdentity, type ApiTokenScope } from "@/lib/api-token"
@@ -167,6 +168,8 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       : [],
   }))
 
+  const installedPrograms: InstalledProgramInput[] = inventory.installedPrograms ?? []
+
   const existing = await prisma.asset.findFirst({ where: { hostname } })
 
   // Preview mode for the manual upload UI: report what an import would do
@@ -245,6 +248,9 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
     // upsert), which can run past the default 5s transaction timeout — that
     // showed up as an opaque "Failed to create asset" on a big asset's re-import.
     await prisma.$transaction([
+      // Not part of the package diff: the list is what the last SBOM says, replaced as a whole.
+      prisma.installedProgram.deleteMany({ where: { assetId: existing.id } }),
+      prisma.installedProgram.createMany({ data: installedPrograms.map((p) => ({ assetId: existing.id, ...p })) }),
       prisma.package.deleteMany({ where: { id: { in: toDelete.map(p => p.id) } } }),
       ...toCreate.map((p: IncomingPkg) =>
         prisma.package.create({ data: { assetId: existing.id, ...p, deps: p.deps ?? [] } })
@@ -318,6 +324,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       scannedAt: inventory.scannedAt ? new Date(inventory.scannedAt) : null,
       sbomTool: inventory.sbomTool ?? null,
       packages: { create: incomingPackages },
+      installedPrograms: { createMany: { data: installedPrograms } },
     },
   })
 

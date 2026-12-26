@@ -1,4 +1,5 @@
 import { buildPURL, OS_PURL_TYPES, parsePURL, type ParsedPURL } from "@/lib/purl"
+import { installedProgramsOf, isInstalledProgram } from "@/lib/installed-programs"
 import { classifyNonRuntime } from "@/lib/non-runtime"
 
 export type CycloneDXComponent = {
@@ -10,6 +11,7 @@ export type CycloneDXComponent = {
   purl?: string
   scope?: string
   licenses?: CycloneDXLicenseChoice[]
+  supplier?: { name?: string }
   properties?: { name: string; value: string }[]
 }
 
@@ -79,6 +81,7 @@ const NON_PACKAGE_COMPONENT_TYPES = new Set([
 ])
 
 function isPackageComponent(c: CycloneDXComponent): boolean {
+  if (isInstalledProgram(c)) return false
   if (c.type && NON_PACKAGE_COMPONENT_TYPES.has(c.type)) return false
   // gpg-pubkey entries record an imported RPM signing key, not an installed
   // package — no real version, never in any advisory. Trivy and Syft both
@@ -451,5 +454,6 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     os: { id: osId, versionId: osVersionId, name: osName },
     sbomTool: extractSbomTool(bom),
     packages,
+    installedPrograms: installedProgramsOf(components),
   }
 }
