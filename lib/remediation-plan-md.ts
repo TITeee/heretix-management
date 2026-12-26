@@ -6,6 +6,7 @@
  * it cannot turn into markup or HTML, and a workaround goes into a fenced block, verbatim.
  */
 import { osCommands, printable, shQuote } from "@/lib/remediation-plan-commands"
+import { catalogUrl, isMicrosoftProduct, isWindowsServer, laterUpdateText } from "@/lib/microsoft-updates"
 import { restartText, type Check, type DependencyItem, type NoFixItem, type OsUpdateItem, type PlanAlertLine, type PlanDocument, type PlanItem, type ProductItem, type WorkaroundGroup } from "@/lib/remediation-plan"
 
 const LEVEL: Record<Check["level"], string> = { ok: "OK", warning: "Warning", attention: "Needs attention" }
@@ -142,12 +143,38 @@ function dependency(item: DependencyItem): string {
   return out.join("\n\n")
 }
 
+/** Where the version heretix knows comes from decides how it learns the new one. */
+function productRecheck(item: ProductItem): string {
+  return item.manual
+    ? "After the update, edit the package's version on the asset in heretix-management and scan again."
+    : "After the update, collect the asset again and scan it (see Verify): the scan reads the new version."
+}
+
+function microsoftProduct(item: ProductItem): string {
+  const steps = item.upgradeTo.map((t) => {
+    const kbs = item.updates.find((u) => u.product === t.package && u.version === t.version)?.kbs ?? []
+    const what = kbs.length > 0
+      ? `${kbs.map((kb) => `[KB${kb}](${catalogUrl(kb)})`).join(" or ")}, or ${laterUpdateText(t.package)},`
+      : `the update that brings build ${mdText(t.version)}, or ${laterUpdateText(t.package)},`
+    return `Install ${what} the way you normally update this server.`
+  })
+  if (isWindowsServer(item.product)) steps.push("Restart the server: the update is not in effect until then. heretix does not restart anything; plan the window.")
+  steps.push(productRecheck(item))
+  return [
+    `Update ${mdText(item.product)}:`,
+    upgrades(item),
+    [...new Set(steps)].map((s, i) => `${i + 1}. ${s}`).join("\n"),
+    workarounds(item.workarounds),
+  ].join("\n\n")
+}
+
 function product(item: ProductItem): string {
+  if (isMicrosoftProduct(item.product)) return microsoftProduct(item)
   return [
     `Update ${mdText(item.product)} with the vendor's own means (firmware, installer), to the target or later on the line you run:`,
     upgrades(item),
     workarounds(item.workarounds),
-    "After the update, edit the package's version on the asset in heretix-management and scan again.",
+    productRecheck(item),
   ].join("\n\n")
 }
 
@@ -192,12 +219,19 @@ export function renderPlanMarkdown(doc: PlanDocument): string {
     if (item.checks.length > 0) out.push("Checks:\n\n" + checks(item.checks))
     out.push(body(item))
   })
+  // Windows has no sudo: the same commands, from an elevated prompt.
+  const windows = /^Windows\b/i.test(a.osName.replace(/^Microsoft /i, ""))
+  const collect = windows ? "heretix-cli.exe collect --output sbom.json" : "sudo heretix-cli collect --output sbom.json"
+  const upload = windows
+    ? `heretix-cli.exe upload sbom.json --hostname "${printable(a.hostname).replace(/["`$%]/g, "?")}"`
+    : `heretix-cli upload sbom.json --hostname ${shQuote(printable(a.hostname))}`
   out.push("## Verify\n\n" + [
-    "Collect the asset again and scan it. Alerts whose package was updated are resolved by the scan; the plan worked when none of the findings above is still open.",
+    "Collect the asset again and scan it. Alerts whose package was updated are resolved by the scan; the plan worked when none of the findings above is still open."
+      + (windows ? " Run the commands in a prompt opened as administrator." : ""),
     "",
     mdFence(a.assetType === "docker_image"
       ? `heretix-cli collect --image <new image> --output sbom.json\nheretix-cli upload sbom.json --hostname ${shQuote(printable(a.hostname))}`
-      : `sudo heretix-cli collect --output sbom.json\nheretix-cli upload sbom.json --hostname ${shQuote(printable(a.hostname))}`, "sh"),
+      : `${collect}\n${upload}`, windows ? "" : "sh"),
   ].join("\n"))
   return out.join("\n\n") + "\n"
 }

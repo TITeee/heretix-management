@@ -16,6 +16,7 @@ import { fixStatusLabel } from "@/lib/fix-status"
 import { compareAlertUrgency, isOsEcosystem, type RemediationAction, type RemediationPlan } from "@/lib/remediation"
 import { getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
 import { compareVersions, versionFlavor, type VersionFlavor } from "@/lib/version-compare"
+import type { MicrosoftUpdate } from "@/lib/microsoft-updates"
 import type { Workaround } from "@/lib/workarounds"
 
 export type PlanAsset = {
@@ -126,6 +127,10 @@ export type ProductItem = ItemBase & {
   kind: "product_update"
   product: string
   upgradeTo: RemediationAction["upgradeTo"]
+  /** The KBs that bring a Microsoft product to its targets, one entry per target (lib/microsoft-updates.ts). */
+  updates: MicrosoftUpdate[]
+  /** Registered by hand, so its version is edited by hand after the update; false when the SBOM reports it. */
+  manual: boolean
   workarounds: WorkaroundGroup[]
 }
 
@@ -350,12 +355,18 @@ function workaroundChecks(alerts: PlanAlert[], found: GroupWorkarounds | undefin
   return checks
 }
 
-function productItem(group: RemediationAction, alerts: PlanAlert[], found: GroupWorkarounds | undefined): ProductItem {
+function productItem(group: RemediationAction, alerts: PlanAlert[], packages: PlanPackage[], found: GroupWorkarounds | undefined, allUpdates: MicrosoftUpdate[]): ProductItem {
+  const updates = allUpdates.filter((u) => group.upgradeTo.some((t) => t.package === u.product && t.version === u.version))
+  const unread: Check[] = updates.some((u) => u.failed && u.kbs.length === 0)
+    ? [{ level: "attention", text: "The update's KB number could not be read from heretix-api: look it up by the target build." }]
+    : []
   return {
     kind: "product_update", key: group.key, section: "actions", title: TITLES.product_update(group.target),
     alerts: alerts.map(alertLine),
-    checks: [...upgradeChecks(group, alerts, "generic"), ...workaroundChecks(alerts, found)],
-    product: group.target, upgradeTo: group.upgradeTo, workarounds: groupWorkarounds(alerts, found),
+    checks: [...upgradeChecks(group, alerts, "generic"), ...unread, ...workaroundChecks(alerts, found)],
+    product: group.target, upgradeTo: group.upgradeTo, updates,
+    manual: packages.some((p) => p.name === group.target && p.source === "manual"),
+    workarounds: groupWorkarounds(alerts, found),
   }
 }
 
@@ -380,12 +391,13 @@ export type BuildPlanInput = {
   packages: PlanPackage[]
   /** By group key; only the groups whose advisories were read. */
   workarounds: Map<string, GroupWorkarounds>
+  microsoftUpdates?: MicrosoftUpdate[]
   generatedAt: Date
 }
 
 /** The plan as a document, most urgent group first, as on the Remediation tab. */
 export function buildPlanDocument(input: BuildPlanInput): PlanDocument {
-  const { asset, plan, alerts, packages, workarounds, generatedAt } = input
+  const { asset, plan, alerts, packages, workarounds, microsoftUpdates = [], generatedAt } = input
   const byId = new Map(alerts.map((a) => [a.id, a]))
   const groupAlerts = (ids: string[]) => ids.map((id) => byId.get(id)).filter((a): a is PlanAlert => !!a).sort(compareAlertUrgency)
 
@@ -393,7 +405,7 @@ export function buildPlanDocument(input: BuildPlanInput): PlanDocument {
   for (const group of plan.actions) {
     const list = groupAlerts(group.alertIds)
     if (group.kind === "os_update") items.push(osUpdateItem(group, list, packages, asset))
-    else if (group.kind === "product_update") items.push(productItem(group, list, workarounds.get(group.key)))
+    else if (group.kind === "product_update") items.push(productItem(group, list, packages, workarounds.get(group.key), microsoftUpdates))
     else items.push(dependencyItem(group, list))
   }
   for (const group of plan.noFix) {

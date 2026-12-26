@@ -22,6 +22,7 @@ import { useAlertView, type AlertView } from "@/components/assets/alert-view"
 import { AlertDetailSheet, type SheetAlert } from "@/components/alerts/alert-detail-sheet"
 import { SEVERITY_COLORS, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 import { fixStatusLabel } from "@/lib/fix-status"
+import { catalogUrl, isMicrosoftProduct, isWindowsServer, laterUpdateText, type MicrosoftUpdate } from "@/lib/microsoft-updates"
 import { sourcePackageToShow, type NoFixGroupSummary, type RemediationActionSummary, type RemediationKind, type RemediationPlanSummary, type RemediationSection } from "@/lib/remediation"
 
 type ApiAlert = Omit<SheetAlert, "detectedAt" | "dueDate" | "resolvedAt"> & {
@@ -238,6 +239,26 @@ function UpgradeTo({ targets }: { targets: RemediationActionSummary["upgradeTo"]
   )
 }
 
+/** The KBs that bring a Microsoft product to its target, once read, and whether they need a restart. */
+function MicrosoftUpdateNote({ action, updates }: { action: RemediationActionSummary; updates: MicrosoftUpdate[] }) {
+  if (action.kind !== "product_update" || !isMicrosoftProduct(action.target)) return null
+  const kbs = [...new Set(action.upgradeTo.flatMap((t) => updates.find((u) => u.product === t.package && u.version === t.version)?.kbs ?? []))]
+  const restart = isWindowsServer(action.target)
+  if (kbs.length === 0 && !restart) return null
+  return (
+    <p className="pl-7 text-xs text-muted-foreground">
+      {kbs.map((kb, i) => (
+        <span key={kb}>
+          {i > 0 && " or "}
+          <a href={catalogUrl(kb)} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline" title="Microsoft Update Catalog">KB{kb}</a>
+        </span>
+      ))}
+      {kbs.length > 0 && <>, or {laterUpdateText(action.target)}. </>}
+      {restart && "Restart required."}
+    </p>
+  )
+}
+
 type GroupCounts = { count: number; findings: number; kev: number; kevFindings: number; severities: SeverityCounts; findingSeverities: SeverityCounts }
 
 /** A group's numbers in the page's unit (the Source / Binary switch): its alerts, or its findings. */
@@ -261,10 +282,11 @@ function FindingsNote({ g }: { g: GroupCounts }) {
   )
 }
 
-function ActionRow({ assetId, section, action, version, onSelect }: {
+function ActionRow({ assetId, section, action, updates, version, onSelect }: {
   assetId: string
   section: RemediationSection
   action: RemediationActionSummary
+  updates: MicrosoftUpdate[]
   version: number
   onSelect: (a: ApiAlert) => void
 }) {
@@ -292,6 +314,7 @@ function ActionRow({ assetId, section, action, version, onSelect }: {
           <span className="w-16 text-right text-sm tabular-nums">{shown.count} {shown.count === 1 ? "alert" : "alerts"}</span>
         </div>
       </button>
+      <MicrosoftUpdateNote action={action} updates={updates} />
       {expanded && <FindingsNote g={action} />}
       {expanded && <AlertList assetId={assetId} section={section} groupKey={action.key} total={action.count} version={version} onSelect={onSelect} />}
     </div>
@@ -442,6 +465,20 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
     return () => { cancelled = true }
   }, [assetId, version])
 
+  // The KBs come from heretix-api, so they are read after the plan is shown. Without them the
+  // target builds are still there, so a failure is not an error of the tab.
+  const [updates, setUpdates] = useState<MicrosoftUpdate[]>([])
+  const hasMicrosoft = !!data && [...data.plan.actions, ...data.acceptedWithFix].some((a) => a.kind === "product_update" && isMicrosoftProduct(a.target))
+  useEffect(() => {
+    if (!hasMicrosoft) return
+    let cancelled = false
+    fetch(`/api/assets/${assetId}/remediation/updates`)
+      .then((res) => (res.ok ? (res.json() as Promise<{ updates: MicrosoftUpdate[] }>) : { updates: [] }))
+      .then((body) => { if (!cancelled) setUpdates(body.updates) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [assetId, hasMicrosoft, version])
+
   // Changes made here also move the counts elsewhere on the asset page.
   const reload = useCallback(() => {
     setVersion((v) => v + 1)
@@ -497,7 +534,7 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
           <h2 className="text-sm font-semibold">Changes to make ({plan.actions.length})</h2>
           {plan.actions.length === 0
             ? <p className="text-sm text-muted-foreground">None. No open alert has a fixed version.</p>
-            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} version={version} onSelect={select} />)}
+            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} updates={updates} version={version} onSelect={select} />)}
         </section>
       )}
 
@@ -508,7 +545,7 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
             Ignored as accepted risk, and a fixed version has since appeared. They stay ignored; open an alert to
             reconsider it.
           </p>
-          {acceptedWithFix.map((a) => <ActionRow key={a.key} assetId={assetId} section="accepted" action={a} version={version} onSelect={select} />)}
+          {acceptedWithFix.map((a) => <ActionRow key={a.key} assetId={assetId} section="accepted" action={a} updates={updates} version={version} onSelect={select} />)}
         </section>
       )}
 

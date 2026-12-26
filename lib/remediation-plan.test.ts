@@ -260,3 +260,43 @@ describe("isSafeToken", () => {
     for (const bad of ["a b", "a;b", "$(x)", "`x`", "a'b", "-rf", "a\nb", ""]) expect(isSafeToken(bad), bad).toBe(false)
   })
 })
+
+describe("buildPlanDocument: Microsoft products", () => {
+  const winHost: PlanAsset = { ...host, name: "win-01", hostname: "win-01", osName: "Windows Server 2022 Standard (10.0.20348.5761)" }
+  const win = { packageName: "Windows Server 2022", packageVersion: "10.0.20348.5761", ecosystem: "advisory", sourcePackage: null, fixedVersion: "10.0.20348.6019" }
+  const winPkg = (source: string) => pkg({ name: win.packageName, version: win.packageVersion, ecosystem: "advisory", source, sourcePackage: null, inUse: null, usedBy: [] })
+  const update = (kbs: string[], failed = false) => ({ product: win.packageName, version: win.fixedVersion, kbs, failed })
+
+  it("names the KB, the restart, and collecting again for a version the SBOM reports", () => {
+    const md = renderPlanMarkdown(doc([alert(win)], [winPkg("sbom")], winHost, { microsoftUpdates: [update(["5143584"])] }))
+    expect(md).toContain("1. Install [KB5143584](https://www.catalog.update.microsoft.com/Search.aspx?q=KB5143584), or any later cumulative update,")
+    expect(md).toContain("2. Restart the server")
+    expect(md).toContain("3. After the update, collect the asset again")
+    expect(md).not.toContain("edit the package's version")
+    expect(md).toContain("heretix-cli.exe collect --output sbom.json")
+    expect(md).not.toContain("sudo")
+  })
+
+  it("falls back to the target build, and says so, when the KB could not be read", () => {
+    const d = doc([alert(win)], [winPkg("sbom")], winHost, { microsoftUpdates: [update([], true)] })
+    expect(d.items[0].checks.some((c) => c.level === "attention" && c.text.includes("KB number could not be read"))).toBe(true)
+    expect(renderPlanMarkdown(d)).toContain("the update that brings build 10.0.20348.6019")
+  })
+
+  it("has the version edited by hand only for a product registered by hand", () => {
+    expect(renderPlanMarkdown(doc([alert(win)], [winPkg("manual")], winHost))).toContain("edit the package's version")
+    const node = { packageName: "Node.js", packageVersion: "18.19.0", ecosystem: "product", sourcePackage: null, fixedVersion: "18.20.4" }
+    const md = renderPlanMarkdown(doc([alert(node)], [pkg({ name: "Node.js", version: "18.19.0", ecosystem: "product", source: "sbom", sourcePackage: null })]))
+    expect(md).not.toContain("edit the package's version")
+    expect(md).toContain("collect the asset again and scan it")
+  })
+
+  it("does not call an update of another Microsoft product a restart of the server", () => {
+    const sql = { packageName: "Microsoft SQL Server 2022", packageVersion: "16.0.4100.1", ecosystem: "advisory", sourcePackage: null, fixedVersion: "16.0.4200.1" }
+    const md = renderPlanMarkdown(doc([alert(sql)], [pkg({ name: sql.packageName, version: sql.packageVersion, ecosystem: "advisory", source: "sbom", sourcePackage: null })], winHost,
+      { microsoftUpdates: [{ product: sql.packageName, version: sql.fixedVersion, kbs: ["5000001", "5000002"], failed: false }] }))
+    expect(md).toContain("q=KB5000001) or [KB5000002]")
+    expect(md).toContain("or a later update of the same line")
+    expect(md).not.toContain("Restart the server")
+  })
+})
