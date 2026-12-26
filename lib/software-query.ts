@@ -3,8 +3,8 @@
  * the back button works. Client-safe.
  *
  * `q` matches a name, a source package or a publisher, `version` a version (both
- * case-insensitive substrings). `type` holds ecosystems, `asset` asset ids, both
- * repeated rather than comma-separated: an ecosystem typed by hand can hold a comma.
+ * case-insensitive substrings). `type` holds ecosystems, `asset` asset ids, `tag` tag ids,
+ * all repeated rather than comma-separated: an ecosystem typed by hand can hold a comma.
  * `sort` and `dir` are the column to sort by; without them the list is by name, and a
  * search puts exact matches first.
  */
@@ -16,7 +16,7 @@ export const SOFTWARE_DEFAULT_PAGE_SIZE = 25
 /** The type of an installed program, which has no ecosystem. No ecosystem has this name. */
 export const INSTALLED_PROGRAM_TYPE = "installed-program"
 
-export const SOFTWARE_SORT_COLUMNS = ["name", "version", "type", "asset", "details", "alerts"] as const
+export const SOFTWARE_SORT_COLUMNS = ["name", "version", "type", "asset", "tags", "details", "alerts"] as const
 export type SoftwareSortColumn = (typeof SOFTWARE_SORT_COLUMNS)[number]
 
 const MAX_TEXT_LENGTH = 200
@@ -29,8 +29,12 @@ export type SoftwareQuery = {
   version: string | null
   types: string[]
   assets: string[]
+  /** Tags of the asset, or of the package. */
+  tags: string[]
   sort: { column: SoftwareSortColumn; desc: boolean } | null
 }
+
+export type SoftwareTag = { id: string; name: string; color: string | null; isDefault: boolean }
 
 export type SoftwareRow = {
   id: string
@@ -44,6 +48,8 @@ export type SoftwareRow = {
   location: string | null
   publisher: string | null
   installedFor: string[]
+  /** The asset's tags and the package's, by name. */
+  tags: SoftwareTag[]
   /** Open and in-progress alerts by severity tier; null for an installed program, which is not checked. */
   alerts: SeverityCounts | null
 }
@@ -70,6 +76,7 @@ export function parseSoftwareQuery(params: Params): SoftwareQuery {
     version: text(params, "version"),
     types: values(params, "type"),
     assets: values(params, "asset").filter(Boolean),
+    tags: values(params, "tag").filter(Boolean),
     sort: column ? { column, desc: values(params, "dir")[0] === "desc" } : null,
   }
 }
@@ -83,6 +90,7 @@ export function softwareQueryToSearchParams(query: SoftwareQuery): URLSearchPara
   if (query.version) p.set("version", query.version)
   for (const type of query.types) p.append("type", type)
   for (const asset of query.assets) p.append("asset", asset)
+  for (const tag of query.tags) p.append("tag", tag)
   if (query.sort) {
     p.set("sort", query.sort.column)
     p.set("dir", query.sort.desc ? "desc" : "asc")
@@ -92,7 +100,7 @@ export function softwareQueryToSearchParams(query: SoftwareQuery): URLSearchPara
 
 /** Whether the query narrows the list at all (the page, its size and the order do not). */
 export function softwareQueryIsFiltered(query: SoftwareQuery): boolean {
-  return !!query.q || !!query.version || query.types.length > 0 || query.assets.length > 0
+  return !!query.q || !!query.version || query.types.length > 0 || query.assets.length > 0 || query.tags.length > 0
 }
 
 export function softwareTypeLabel(type: string): string {

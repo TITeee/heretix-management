@@ -8,6 +8,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react"
 import { PackageAlertBadges } from "@/components/alerts/package-alert-badges"
 import { DataTable } from "@/components/data-table/data-table"
 import { DataTableFacetedFilter } from "@/components/data-table/data-table-faceted-filter"
+import { TagBadge } from "@/components/tags/tag-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -75,6 +76,17 @@ const columns: ColumnDef<SoftwareRow>[] = [
     ),
   },
   {
+    id: "tags",
+    accessorFn: (row) => row.tags[0]?.name ?? "",
+    sortDescFirst: false,
+    header: ({ column }) => <SortHeader column={column} label="Tags" />,
+    cell: ({ row }) => row.original.tags.length === 0 ? null : (
+      <div className="flex flex-wrap gap-1">
+        {row.original.tags.map((tag) => <TagBadge key={tag.id} tag={tag} />)}
+      </div>
+    ),
+  },
+  {
     id: "details",
     accessorFn: (row) => details(row)[0] ?? "",
     header: ({ column }) => <SortHeader column={column} label="Details" />,
@@ -99,6 +111,15 @@ const columns: ColumnDef<SoftwareRow>[] = [
 
 // The order without a chosen column, except in a search, which puts exact matches first.
 const BY_NAME = [{ id: "name", desc: false }]
+/** Filter options for things with an id. One the URL names that is gone is still offered, so it can be unticked. */
+function namedOptions(items: { id: string; name: string }[], selected: string[], goneLabel: string) {
+  const known = new Set(items.map((i) => i.id))
+  return [
+    ...items.map((i) => ({ value: i.id, label: i.name })),
+    ...selected.filter((id) => !known.has(id)).map((id) => ({ value: id, label: goneLabel })),
+  ]
+}
+
 const count = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`
 
 /**
@@ -113,7 +134,7 @@ export function SoftwareTable({ rows, total, assetCount, page, query, options }:
   /** The page the rows are of: the last one when the URL asked for one past the end. */
   page: number
   query: SoftwareQuery
-  options: { types: string[]; assets: { id: string; name: string }[] }
+  options: { types: string[]; assets: { id: string; name: string }[]; tags: { id: string; name: string }[] }
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -130,13 +151,8 @@ export function SoftwareTable({ rows, total, assetCount, page, query, options }:
       .sort((a, b) => a.label.localeCompare(b.label)),
     [options.types, query.types]
   )
-  const assetOptions = useMemo(() => {
-    const known = new Set(options.assets.map((a) => a.id))
-    return [
-      ...options.assets.map((a) => ({ value: a.id, label: a.name })),
-      ...query.assets.filter((id) => !known.has(id)).map((id) => ({ value: id, label: "Deleted asset" })),
-    ]
-  }, [options.assets, query.assets])
+  const assetOptions = useMemo(() => namedOptions(options.assets, query.assets, "Deleted asset"), [options.assets, query.assets])
+  const tagOptions = useMemo(() => namedOptions(options.tags, query.tags, "Deleted tag"), [options.tags, query.tags])
 
   return (
     <div className="space-y-3">
@@ -155,8 +171,15 @@ export function SoftwareTable({ rows, total, assetCount, page, query, options }:
           onSelectedChange={(next) => navigate({ ...query, assets: [...next], page: 1 })}
           searchable
         />
+        <DataTableFacetedFilter
+          title="Tags"
+          options={tagOptions}
+          selected={new Set(query.tags)}
+          onSelectedChange={(next) => navigate({ ...query, tags: [...next], page: 1 })}
+          searchable
+        />
         {softwareQueryIsFiltered(query) && (
-          <Button variant="ghost" size="sm" onClick={() => navigate({ ...query, q: null, version: null, types: [], assets: [], page: 1 })}>
+          <Button variant="ghost" size="sm" onClick={() => navigate({ ...query, q: null, version: null, types: [], assets: [], tags: [], page: 1 })}>
             Reset <X className="ml-1 size-4" />
           </Button>
         )}

@@ -75,6 +75,22 @@ describe("listSoftwarePage", () => {
     expect((await byAlerts("asc")).slice(-3).map((r) => r.version)).toEqual(["4.4.1", "4.4.2", "3.5"])
   })
 
+  it("shows, filters and sorts by the tags of the asset and of the package", async () => {
+    await prisma.tag.create({ data: { id: "prod", name: "Prod", type: "asset", color: "#112233", assetTags: { create: { assetId: "a9" } } } })
+    await prisma.tag.create({ data: { id: "crit", name: "Crit", type: "package", packageTags: { create: [{ packageName: "debug" }, { packageName: "OpenSSL Light" }] } } })
+    const tagged = (await list({ tag: ["prod", "crit"] })).rows
+    expect(tagged.map((r) => [r.name, r.assetName, r.tags.map((t) => t.name).join()])).toEqual([
+      ["a-debugger", "web", "Prod"], ["debug", "web", "Crit,Prod"], ["debug", "win", "Crit"], ["libssl3t64", "web", "Prod"], ["openssl", "web", "Prod"],
+    ])
+    expect(tagged[0].tags[0]).toEqual({ id: "prod", name: "Prod", color: "#112233", isDefault: false })
+    // A package's tag is not for a program that happens to have the name.
+    expect(await names({ tag: "crit" })).toEqual(["debug 4.4.1 web", "debug 4.4.2 win"])
+    expect((await list({ tag: "gone" })).total).toBe(0)
+    const firstTags = async (dir: string) => (await list({ sort: "tags", dir })).rows.map((r) => r.tags[0]?.name ?? "")
+    expect(await firstTags("asc")).toEqual(["Crit", "Crit", "Prod", "Prod", "Prod", "", "", ""])
+    expect(await firstTags("desc")).toEqual(["Prod", "Prod", "Prod", "Crit", "Crit", "", "", ""])
+  })
+
   it("puts the exact name first, then its source package", async () => {
     expect(await names({ q: "OPENSSL" })).toEqual([
       "openssl 3.0.13-0ubuntu3.16 web", "libssl3t64 3.0.13-0ubuntu3.16 web", "OpenSSL Light 3.5 win",
@@ -103,9 +119,11 @@ describe("listSoftwarePage", () => {
   })
 
   it("offers the types in use and every asset", async () => {
-    const { types, assets } = await softwareFilterOptions()
+    await prisma.tag.create({ data: { id: "t", name: "Prod", type: "asset" } })
+    const { types, assets, tags } = await softwareFilterOptions()
     expect(types).toHaveLength(4)
     expect(new Set(types)).toEqual(new Set(["", "npm", "Ubuntu:24.04:LTS", "installed-program"]))
+    expect(tags).toEqual([{ id: "t", name: "Prod" }])
     expect(assets).toEqual([{ id: "a9", name: "web" }, { id: "a2", name: "win" }])
   })
 })
