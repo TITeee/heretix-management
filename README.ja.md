@@ -23,6 +23,7 @@ heretix-management は、**[heretix](https://titeee.github.io/heretix-web/)** �
 ## 機能
 
 - **インベントリ**: heretix-cli・Trivy・Syft・cdxgen の SBOM、手動または CSV での機器登録、アセットごとのパッケージ変更履歴
+- **Software**: 全アセットのパッケージとインストール済みプログラムを 1 つの一覧に表示。どのサーバーに入っているかを、アラートやタグとあわせて調べられる
 - **Remediation**: アセットのアラートを、修正に必要な変更ごとにまとめて表示。修正がまだないものは別のグループに分けて表示。計画は作業手順書と OS 更新スクリプトとして書き出せる
 - **Services**: heretix-cli の `collect` で収集したホストで、脆弱なコードを動かしているサービスと、更新後に再起動が必要なサービスを確認
 - **優先順位付け**: CISA KEV、EPSS、SLA の期限、ディストロ自身の評価と修正状況
