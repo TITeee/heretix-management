@@ -194,6 +194,18 @@ describe("POST /api/vex/import", () => {
     expect(updated.resolvedAt).not.toBeNull()
   })
 
+  it.each([
+    ["resolved", "resolved"], ["resolved_with_pedigree", "resolved"], ["fixed", "resolved"],
+    ["in_triage", "in_progress"], ["under_investigation", "in_progress"], ["exploitable", "open"],
+  ])("maps the state %s to the status %s", async (state, status) => {
+    const { asset, alert } = await createAssetWithAlert()
+    const res = await POST(importRequest(asset.id, { bomFormat: "CycloneDX", vulnerabilities: [statement({ state })] }))
+    expect(await res.json()).toMatchObject(status === "open" ? { applied: 0, skipped: 1 } : { applied: 1, skipped: 0 })
+    const updated = await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })
+    expect(updated.status).toBe(status)
+    expect(updated.resolvedAt !== null).toBe(status === "resolved")
+  })
+
   it("reports unsupportedRange for a VERS-range affected version instead of guessing", async () => {
     const { asset } = await createAssetWithAlert()
 

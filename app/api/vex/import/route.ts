@@ -52,7 +52,8 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
       const state = vuln.analysis?.state
       const justification = vuln.analysis?.justification ?? null
 
-      // Skip: no ID, no state, or "affected" (default assumption, not actionable)
+      // Skip: no ID, no state, or "affected" (default assumption, not actionable; CycloneDX's
+      // "exploitable" ends up in the default below)
       if (!cveId || !state || state === "affected") { skipped++; continue }
 
       // Map VEX state → heretix status + ignore reason. false_positive must be
@@ -63,7 +64,11 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
       switch (state) {
         case "not_affected":        newStatus = "ignored"; newIgnoreReason = "not_affected"; break
         case "false_positive":      newStatus = "ignored"; newIgnoreReason = "false_positive"; break
+        // CycloneDX's names, then those of OpenVEX and CSAF, which some documents carry over.
+        case "resolved":
+        case "resolved_with_pedigree":
         case "fixed":               newStatus = "resolved"; break
+        case "in_triage":
         case "under_investigation": newStatus = "in_progress"; break
         default:                    skipped++; continue
       }
