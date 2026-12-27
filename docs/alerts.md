@@ -83,7 +83,7 @@ With **Due dates follow: BOD 26-04**, due dates follow Table 1 of CISA's Binding
 - An alert gets 3 days (with forensic triage in the most serious cases), 14 days, 60 days, or **Next upgrade**. The last has no due date, is a choice of its own in the Due filter, and is left out of the report's on-time rate. The executive report's notes say how many there are, and its CSV has a column for them.
 - Days count from detection or from the day CISA added the CVE to KEV, whichever is earlier, so an alert can be overdue as soon as it is raised. CISA gives that day without a time, so the alert is due when the last day ends (UTC).
 - Dates are brought up to date after a scan, after the metadata refresh, when an asset gets or loses the Internet Facing tag, and when a closed alert is opened again. Switching between the two rules recalculates every open and in-progress alert.
-- After upgrading from an earlier version, CISA's assessments are filled in by the next metadata refresh, or by a scan with a heretix-api later than 0.15.0. Until then every CVE counts as not assessed.
+- After upgrading from an earlier version, CISA's assessments are filled in by the next metadata refresh, or by a scan with heretix-api 0.16.0 or newer. Until then every CVE counts as not assessed.
 - The detail panel shows the four facts behind an alert's timeline. The directive's other duties, such as the forensic triage itself and reporting to CISA, are not covered.
 
 Shown next to the tier, never mixed into it:
