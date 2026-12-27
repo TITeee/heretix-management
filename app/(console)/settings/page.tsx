@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import Link from "next/link"
 import { ExternalLink } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -28,7 +29,8 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
 } from "@/components/ui/breadcrumb"
-import type { SlaConfig } from "@/lib/sla"
+import type { SlaConfig, SlaMode } from "@/lib/sla"
+import { BOD_TABLE, BOD_TIMELINES } from "@/lib/bod-26-04"
 import { DEFAULT_SLA_CONFIG } from "@/lib/sla"
 import { ApiTokensTab } from "./api-tokens-tab"
 import { RetentionTab } from "./retention-tab"
@@ -86,6 +88,9 @@ export default function SettingsPage() {
   const [slaConfig, setSlaConfig] = useState<SlaConfig>(DEFAULT_SLA_CONFIG)
   const [slaSaving, setSlaSaving] = useState(false)
   const [slaSaved, setSlaSaved] = useState(false)
+  const [slaError, setSlaError] = useState("")
+  // The mode the saved due dates follow: saving another one recalculates them all.
+  const [savedSlaMode, setSavedSlaMode] = useState<SlaMode>(DEFAULT_SLA_CONFIG.mode)
   const [slaRecalculating, setSlaRecalculating] = useState(false)
   const [slaRecalcResult, setSlaRecalcResult] = useState<{ updated: number; total: number } | null>(null)
 
@@ -118,7 +123,7 @@ export default function SettingsPage() {
       .then((tags: Tag[]) => setAssetTags(tags))
     fetch("/api/settings/sla")
       .then((r) => r.ok ? r.json() : DEFAULT_SLA_CONFIG)
-      .then((config: SlaConfig) => setSlaConfig(config))
+      .then((config: SlaConfig) => { setSlaConfig(config); setSavedSlaMode(config.mode) })
   }, [])
 
   // The server refuses a value it cannot use (an unusable URL, say) with 400.
@@ -272,12 +277,19 @@ export default function SettingsPage() {
   async function handleSlaSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setSlaSaving(true)
-    await fetch("/api/settings/sla", {
+    setSlaError("")
+    const res = await fetch("/api/settings/sla", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(slaConfig),
-    })
+    }).catch(() => null)
     setSlaSaving(false)
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null)
+      setSlaError(data?.error ?? "Failed to save")
+      return
+    }
+    setSavedSlaMode(slaConfig.mode)
     setSlaSaved(true)
     setTimeout(() => setSlaSaved(false), 2000)
   }
@@ -724,7 +736,7 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle>SLA Configuration</CardTitle>
           <CardDescription>
-            Set Service Level Agreement timelines for vulnerability alerts based on severity.
+            Set Service Level Agreement timelines for vulnerability alerts, by severity or by CISA&apos;s BOD 26-04.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -742,6 +754,26 @@ export default function SettingsPage() {
 
             {slaConfig.slaEnabled && (
               <div className="space-y-4 pl-7">
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">Due dates follow</legend>
+                  {([
+                    ["severity", "Severity", "The periods set below, per severity and for KEV."],
+                    ["bod_26_04", "BOD 26-04", "CISA's fixed timelines, from exposure, KEV, and CISA's assessment of the CVE."],
+                  ] as const).map(([mode, label, hint]) => (
+                    <label key={mode} className="flex items-start gap-2 text-sm">
+                      <input
+                        type="radio"
+                        name="sla-mode"
+                        checked={slaConfig.mode === mode}
+                        onChange={() => setSlaConfig({ ...slaConfig, mode })}
+                        className="mt-0.5 h-4 w-4 accent-black"
+                      />
+                      <span><span className="font-medium">{label}</span> <span className="text-muted-foreground">{hint}</span></span>
+                    </label>
+                  ))}
+                </fieldset>
+                {slaConfig.mode === "bod_26_04" && <BodSettings />}
+                {slaConfig.mode === "severity" && (<>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Critical (CVSS 9.0-10)</label>
@@ -809,6 +841,7 @@ export default function SettingsPage() {
                     <span className="text-sm text-muted-foreground">hours (override for any severity)</span>
                   </div>
                 </div>
+                </>)}
                 <div className="space-y-2 pt-2">
                   <label className="text-sm font-medium">Target: resolved by the due date</label>
                   <div className="flex items-center gap-2">
@@ -828,7 +861,7 @@ export default function SettingsPage() {
 
             <div className="flex items-center gap-3 pt-4">
               <Button type="submit" disabled={slaSaving || slaSaved}>
-                {slaSaved ? "Saved" : slaSaving ? "Saving..." : "Save"}
+                {slaSaved ? "Saved" : slaSaving ? (slaConfig.mode !== savedSlaMode ? "Recalculating due dates..." : "Saving...") : "Save"}
               </Button>
               <Button type="button" variant="outline" onClick={handleSlaRecalculate} disabled={slaRecalculating}>
                 {slaRecalculating ? "Recalculating..." : "Recalculate Due Dates"}
@@ -836,9 +869,10 @@ export default function SettingsPage() {
             </div>
             {slaRecalcResult && (
               <p className="text-sm text-muted-foreground">
-                Recalculated {slaRecalcResult.updated} of {slaRecalcResult.total} open/in-progress alerts.
+                Changed the due date of {slaRecalcResult.updated} of {slaRecalcResult.total} open/in-progress alerts.
               </p>
             )}
+            {slaError && <p className="text-sm text-destructive">{slaError}</p>}
           </form>
         </CardContent>
       </Card>
@@ -870,6 +904,40 @@ export default function SettingsPage() {
       </Card>
         </TabsContent>
       </Tabs>
+    </div>
+  )
+}
+
+/** CISA's table as it stands, and what heretix-management takes each of its facts from. */
+function BodSettings() {
+  const yesNo = (v: boolean) => (v ? "Yes" : "No")
+  return (
+    <div className="space-y-3 text-sm">
+      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+        <li>Exposed: assets with the <Link href="/tags" className="underline">Internet Facing</Link> tag. Every other asset counts as not exposed, so tag the ones that are.</li>
+        <li>Automatable and Technical Impact: CISA&apos;s assessment. A CVE it has not assessed counts as not automatable with total impact, as the directive says.</li>
+        <li>Days count from detection or from the day CISA added the CVE to KEV, whichever is earlier, so an alert can be overdue as soon as it is raised.</li>
+      </ul>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b text-left">
+              {["Exposed", "KEV", "Automatable", "Technical Impact", "Fix within"].map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {BOD_TABLE.map((r) => (
+              <tr key={`${r.exposed}${r.kev}${r.automatable}${r.total}`} className="border-b">
+                <td className="py-1 pr-3">{yesNo(r.exposed)}</td>
+                <td className="py-1 pr-3">{yesNo(r.kev)}</td>
+                <td className="py-1 pr-3">{yesNo(r.automatable)}</td>
+                <td className="py-1 pr-3">{r.total ? "Total" : "Partial"}</td>
+                <td className="py-1 pr-3">{BOD_TIMELINES[r.timeline].label}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { buildPURL } from "@/lib/purl"
 import { isVexJustification } from "@/lib/vex"
 import { versionWithEpoch, vexRefResolver } from "@/lib/vex-refs"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
+import { syncDueDates } from "@/lib/sla-dates"
 
 type VexVersionEntry = {
   version?: string
@@ -47,6 +48,8 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
 
   const resolveRef = vexRefResolver(body)
 
+  /** Alerts that were closed and are active again: their due date was not kept up to date. */
+  const reopened: string[] = []
   let applied = 0, skipped = 0, notFound = 0, unsupportedRange = 0
 
   try {
@@ -173,6 +176,7 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
               },
             })
 
+            if (newStatus === "in_progress" && alert.status !== "open") reopened.push(alert.id)
             applied++
           }
         }
@@ -181,6 +185,7 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
   } finally {
     // Also when a broken entry stops the import midway: what was applied until then stays.
     if (applied > 0) {
+      await syncDueDates({ alertIds: reopened })
       const asset = await prisma.asset.findUnique({ where: { id: assetId }, select: { name: true, hostname: true } })
       await createAuditLog({
         userId: session.user?.id ?? null,

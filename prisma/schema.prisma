@@ -255,6 +255,15 @@ model Alert {
   severityTier      String?   @default(dbgenerated())
   // distroPriorityLabel(ecosystem, distroPriority): "Red Hat: low", or null.
   distroLabel       String?   @default(dbgenerated())
+  // CISA's facts about the CVE, from heretix-api: the day it was added to KEV, and
+  // Vulnrichment's SSVC answers ("yes" / "no", "partial" / "total"); null when CISA
+  // has none. Set by a scan and by the metadata refresh. Used by BOD 26-04 due dates.
+  kevDateAdded        DateTime?
+  ssvcAutomatable     String?
+  ssvcTechnicalImpact String?
+  // The alert's BOD 26-04 timeline (lib/bod-26-04.ts) while the SLA settings are on
+  // that mode, null otherwise. "next_upgrade" has no due date.
+  bodTimeline         String?
   detectedAt        DateTime       @default(now())
   dueDate           DateTime?
   resolvedAt     DateTime?

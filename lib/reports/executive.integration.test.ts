@@ -67,6 +67,24 @@ describe("executive report", () => {
     expect(all.open.alerts).toBe(1)
   })
 
+  it("says which rule due dates follow, and counts the findings BOD 26-04 leaves to the next upgrade", async () => {
+    const a = await asset("web1")
+    // Two binary packages of one source: one finding when counted by source.
+    for (const packageName of ["libssl3", "openssl"]) {
+      const x = await alert(a.id, { detectedAt: "2026-10-05", packageName, externalId: "CVE-2026-1" })
+      await prisma.alert.update({ where: { id: x.id }, data: { sourcePackage: "openssl", bodTimeline: "next_upgrade" } })
+    }
+    await alert(a.id, { detectedAt: "2026-10-05" }) // unscored: no date, for another reason
+    await alert(a.id, { detectedAt: "2026-10-05", dueDate: "2026-10-08" })
+
+    expect((await buildExecutiveReport({ period, tagIds: [], now })).slaMode).toBe("severity")
+    await prisma.setting.create({ data: { key: "sla_config", value: JSON.stringify({ mode: "bod_26_04" }) } })
+    const report = await buildExecutiveReport({ period, tagIds: [], now })
+    expect(report.slaMode).toBe("bod_26_04")
+    expect(report.scopes[0].open).toMatchObject({ alerts: 4, nextUpgrade: 2, overdue: 1 })
+    expect((await buildExecutiveReport({ period, tagIds: [], now, unit: "source" })).scopes[0].open).toMatchObject({ alerts: 3, nextUpgrade: 1 })
+  })
+
   it("counts the open findings past their due date and open over 90 days at the start and the end of the period", async () => {
     const a = await asset("web1")
     // Open all along, due before the period: past due at both ends, and over 90 days old by the end.

@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db"
 import { getVulnerabilityById } from "@/lib/heretix-api"
 import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
 import { logger } from "@/lib/logger"
-import { DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
+import { loadSlaConfig, syncDueDates, writeCisaFacts } from "@/lib/sla-dates"
+import { cisaFactsOf, sameCisaFacts } from "@/lib/bod-26-04"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
 import { recordRefreshStatus } from "@/lib/refresh-status"
 import { createPacer } from "@/lib/pacer"
@@ -24,6 +25,7 @@ const DEFAULT_LOOKUPS_PER_MINUTE = 900
 const REFRESH_ALERT_SELECT = {
   id: true, externalId: true, cvssScore: true, cvssVector: true, severity: true, isKev: true,
   epssScore: true, epssPercentile: true, fixedVersion: true, detectedAt: true,
+  kevDateAdded: true, ssvcAutomatable: true, ssvcTechnicalImpact: true,
   assetId: true, packageName: true, packageVersion: true, status: true, sourcePackage: true,
 } satisfies Prisma.AlertSelect
 type RefreshAlert = Prisma.AlertGetPayload<{ select: typeof REFRESH_ALERT_SELECT }>
@@ -35,17 +37,7 @@ export function refreshLookupsPerMinute(env: string | undefined = process.env.HE
 
 export async function refreshMetadata(): Promise<{ updated: number; failed: number; total: number }> {
   // Load SLA configuration
-  const slaSetting = await prisma.setting.findUnique({
-    where: { key: "sla_config" },
-  })
-  let slaConfig = DEFAULT_SLA_CONFIG
-  if (slaSetting) {
-    try {
-      slaConfig = JSON.parse(slaSetting.value) as SlaConfig
-    } catch {
-      // Use default if parsing fails
-    }
-  }
+  const slaConfig = await loadSlaConfig()
 
   // Only the vulnerability ids are read up front; each group of lookups then reads the
   // alerts of its own vulnerabilities. Reading every open alert at once held 1.7 GB for
@@ -70,6 +62,9 @@ export async function refreshMetadata(): Promise<{ updated: number; failed: numb
       await pace()
       const vuln = await getVulnerabilityById(externalId, { waitOnRateLimit: true })
       if (!vuln) return
+
+      const facts = cisaFactsOf(vuln)
+      if (facts) await writeCisaFacts(targets.filter((a) => !sameCisaFacts(a, facts)).map((a) => a.id), facts)
 
       for (const alert of targets) {
         // getVulnerabilityById looks up by vulnerability alone, not a specific
@@ -138,6 +133,8 @@ export async function refreshMetadata(): Promise<{ updated: number; failed: numb
     }
     await Promise.all(ids.map((id) => refreshOne(id, byId.get(id) ?? [])))
   }
+
+  await syncDueDates()
 
   logger.info("metadata refresh completed", {
     vulnerabilities: uniqueIds.length,

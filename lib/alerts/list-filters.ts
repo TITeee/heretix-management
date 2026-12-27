@@ -5,7 +5,7 @@
  * (lib/alerts/query.integration.test.ts). Client-safe: no database access.
  */
 import { getAlertSeverityTier } from "@/lib/severity"
-import { getSlaStatus } from "@/lib/sla"
+import { alertSlaStatus } from "@/lib/sla"
 import { distroPriorityLabel } from "@/lib/distro-priority"
 import { distroDataOf } from "@/lib/fix-source"
 
@@ -51,6 +51,8 @@ export type Alert = {
   notApplicableByScan?: boolean
   detectedAt: Date
   dueDate: Date | null
+  /** The BOD 26-04 timeline (lib/bod-26-04.ts), while the SLA settings are on that mode. */
+  bodTimeline?: string | null
   updatedAt: Date
   resolvedAt: Date | null
   asset: { id: string; name: string; hostname: string }
@@ -117,7 +119,7 @@ export function matchesListFilters(alert: Alert, f: ListFilters, now: Date = new
   }
   if (f.inventory.size > 0 && !f.inventory.has(alert.packageExists === false ? "missing" : "present")) return false
   if (f.due.size > 0) {
-    const status = getSlaStatus(alert.dueDate ? new Date(alert.dueDate) : null, now)
+    const status = alertSlaStatus(alert, now)
     if (!f.due.has(status)) return false
   }
   if (f.distro.size > 0) {

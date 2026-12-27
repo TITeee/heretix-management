@@ -87,7 +87,7 @@ export function alertConditions(q: AlertQuery, now: Date): Prisma.Sql[] {
       : Prisma.sql`NOT EXISTS (SELECT 1 FROM "Package" p WHERE ${PACKAGE_MATCH})`)
   }
   if (q.dues.length) {
-    // getSlaStatus (lib/sla.ts), as ranges of the due date.
+    // alertSlaStatus (lib/sla.ts), as ranges of the due date.
     const in24h = new Date(now.getTime() + 24 * HOUR_MS)
     const in7d = new Date(now.getTime() + 7 * 24 * HOUR_MS)
     const d: Prisma.Sql[] = q.dues.map((due) => {
@@ -96,7 +96,8 @@ export function alertConditions(q: AlertQuery, now: Date): Prisma.Sql[] {
         case "urgent": return Prisma.sql`(a."dueDate" >= ${now} AND a."dueDate" < ${in24h})`
         case "warning": return Prisma.sql`(a."dueDate" >= ${in24h} AND a."dueDate" < ${in7d})`
         case "ok": return Prisma.sql`a."dueDate" >= ${in7d}`
-        case "unscored": return Prisma.sql`a."dueDate" IS NULL`
+        case "next_upgrade": return Prisma.sql`(a."dueDate" IS NULL AND a."bodTimeline" = 'next_upgrade')`
+        case "unscored": return Prisma.sql`(a."dueDate" IS NULL AND a."bodTimeline" IS DISTINCT FROM 'next_upgrade')`
       }
     })
     c.push(Prisma.sql`(${Prisma.join(d, " OR ")})`)

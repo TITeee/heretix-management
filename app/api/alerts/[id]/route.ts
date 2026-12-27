@@ -5,6 +5,7 @@ import { isIgnoreReason, isVexJustification, IGNORE_REASONS, REASON_REQUIRES_JUS
 import { ALERT_STATUSES, isAlertStatus } from "@/lib/alerts/status"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
+import { syncDueDates } from "@/lib/sla-dates"
 
 export const GET = withApiErrorHandling("alerts.get", async (
   _req: NextRequest,
@@ -106,7 +107,12 @@ export const PATCH = withApiErrorHandling("alerts.update", async (
     }
   }
 
-  const alert = await prisma.alert.update({ where: { id }, data: update })
+  let alert = await prisma.alert.update({ where: { id }, data: update })
+  // Its due date was not kept up to date while it was closed.
+  const isActive = (s: string | undefined) => s === "open" || s === "in_progress"
+  if (isActive(status) && !isActive(current?.status) && await syncDueDates({ alertIds: [id] }) > 0) {
+    alert = await prisma.alert.findUniqueOrThrow({ where: { id } })
+  }
 
   const userName = session.user?.name ?? session.user?.email ?? "Unknown"
 

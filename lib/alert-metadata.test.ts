@@ -87,3 +87,13 @@ describe("diffAlertMetadata: fix available", () => {
     expect(diff.slack.fixAvailable).toBeDefined()
   })
 })
+
+describe("diffAlertMetadata: due date", () => {
+  it("follows a change of tier or KEV by severity, and is left to syncDueDates under BOD 26-04", () => {
+    const change = incoming({ isKev: true })
+    expect(diffAlertMetadata(alert, change, DEFAULT_SLA_CONFIG).data.dueDate).toEqual(new Date("2026-11-01T06:00:00Z"))
+    const bod = diffAlertMetadata(alert, change, { ...DEFAULT_SLA_CONFIG, mode: "bod_26_04" })
+    expect(bod.changed).toBe(true)
+    expect(bod.data).not.toHaveProperty("dueDate")
+  })
+})

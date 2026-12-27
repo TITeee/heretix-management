@@ -43,6 +43,8 @@ export type OpenNow = {
   noFixCritical: number
   /** The earliest due date among the long-overdue findings. */
   oldestDue: Date | null
+  /** With no due date because BOD 26-04 has them fixed at the next upgrade. */
+  nextUpgrade: number
 }
 
 /** The open (open or in progress) findings of each asset as they stand at `now`. */
@@ -55,6 +57,7 @@ export async function openNow(now: Date, overdueLongDays: number, unit: CountUni
         bool_or(a."severityTier" = 'critical') AS critical,
         bool_or(a."externalId" LIKE 'MAL-%') AS malicious,
         min(a."dueDate") AS due,
+        bool_or(a."bodTimeline" = 'next_upgrade') AS "nextUpgrade",
         bool_or(a."fixedVersion" IS NULL) AS "noFix"
       FROM "Alert" a
       WHERE a.status IN ('open', 'in_progress')
@@ -68,6 +71,7 @@ export async function openNow(now: Date, overdueLongDays: number, unit: CountUni
       count(*) FILTER (WHERE due < ${now}) AS overdue,
       count(*) FILTER (WHERE kev AND due < ${now}) AS "kevOverdue",
       count(*) FILTER (WHERE due < ${longAgo}) AS "overdueLong",
+      count(*) FILTER (WHERE due IS NULL AND "nextUpgrade") AS "nextUpgrade",
       count(*) FILTER (WHERE "noFix") AS "noFix",
       count(*) FILTER (WHERE "noFix" AND kev) AS "noFixKev",
       count(*) FILTER (WHERE "noFix" AND critical) AS "noFixCritical",
@@ -85,6 +89,7 @@ export async function openNow(now: Date, overdueLongDays: number, unit: CountUni
     overdue: Number(r.overdue),
     kevOverdue: Number(r.kevOverdue),
     overdueLong: Number(r.overdueLong),
+    nextUpgrade: Number(r.nextUpgrade),
     noFix: Number(r.noFix),
     noFixKev: Number(r.noFixKev),
     noFixCritical: Number(r.noFixCritical),

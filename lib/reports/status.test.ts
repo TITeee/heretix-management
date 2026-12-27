@@ -4,7 +4,7 @@ import type { ScopeNumbers } from "./executive"
 
 function scope(open: { kevOverdue?: number; malicious?: number }, onTimeRate: number | null, trendOverdue: number[]) {
   return {
-    open: { alerts: 0, kev: 0, critical: 0, overdue: 0, overdueLong: 0, kevOverdue: 0, malicious: 0, ...open },
+    open: { alerts: 0, kev: 0, critical: 0, overdue: 0, overdueLong: 0, kevOverdue: 0, malicious: 0, nextUpgrade: 0, ...open },
     period: { onTimeRate },
     trendOverdue,
   } as unknown as ScopeNumbers

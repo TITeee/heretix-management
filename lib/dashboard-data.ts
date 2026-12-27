@@ -137,7 +137,8 @@ export async function activeAlertsByAsset(top = 10, unit: CountUnit = "binary"):
   return { topAssets: ranked.map(([id, c]) => ({ name: label.get(id) ?? "", ...c })), overall, byAsset }
 }
 
-export type SlaStatusLabel = "Overdue" | "Urgent" | "Warning" | "OK" | "Unscored"
+/** The last group is the alerts with no due date: "Upgrade" (at the next one) when the SLA settings are on BOD 26-04, whose timelines leave no other reason for one. */
+export type SlaStatusLabel = "Overdue" | "Urgent" | "Warning" | "OK" | "Unscored" | "Upgrade"
 const SLA_LABELS: SlaStatusLabel[] = ["Overdue", "Urgent", "Warning", "OK", "Unscored"]
 
 export type MttrTierLabel = "Critical" | "High" | "Medium" | "Low" | "N/A"

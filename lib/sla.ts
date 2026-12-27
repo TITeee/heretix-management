@@ -4,10 +4,15 @@
 
 import { getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
 
+/** What due dates follow: the severity tier and the periods below, or CISA's BOD 26-04 (lib/bod-26-04.ts). */
+export const SLA_MODES = ["severity", "bod_26_04"] as const
+export type SlaMode = (typeof SLA_MODES)[number]
+
 // Per severity tier (getAlertSeverityTier); the CVSS ranges are what a tier
 // means for a CVSS v3/v4 score.
 export interface SlaConfig {
   slaEnabled: boolean
+  mode: SlaMode
   slaCriticalHours: number  // Critical (CVSS 9.0-10)
   slaHighHours: number      // High (CVSS 7.0-8.9)
   slaMediumDays: number     // Medium (CVSS 4.0-6.9)
@@ -18,6 +23,7 @@ export interface SlaConfig {
 
 export const DEFAULT_SLA_CONFIG: SlaConfig = {
   slaEnabled: true,
+  mode: "severity",
   slaCriticalHours: 24,
   slaHighHours: 168,    // 7 days
   slaMediumDays: 30,
@@ -31,6 +37,7 @@ const DAY_MS = 24 * HOUR_MS
 
 /**
  * Calculate due date for an alert based on its severity tier, KEV status, and SLA config
+ * (the "severity" mode; BOD 26-04 dates are set in bulk, lib/sla-dates.ts)
  *
  * Rules:
  * - If alert is KEV, use fixed KEV SLA (hours)
@@ -73,8 +80,16 @@ export function calculateDueDate(
  * - "unscored": no dueDate could be calculated (no severity tier and not KEV),
  *   distinct from "ok" so these don't silently look "safe" when they simply
  *   haven't been rated yet
+ * - "next_upgrade": no due date because BOD 26-04 gives none: fixed at the
+ *   next upgrade (alertSlaStatus)
  */
-export type SlaStatus = "overdue" | "urgent" | "warning" | "ok" | "unscored"
+export type SlaStatus = "overdue" | "urgent" | "warning" | "ok" | "unscored" | "next_upgrade"
+
+/** An alert's SLA status, from its due date and, when it has none, its BOD 26-04 timeline. */
+export function alertSlaStatus(alert: { dueDate: Date | string | null; bodTimeline?: string | null }, now: Date = new Date()): SlaStatus {
+  if (!alert.dueDate && alert.bodTimeline === "next_upgrade") return "next_upgrade"
+  return getSlaStatus(alert.dueDate ? new Date(alert.dueDate) : null, now)
+}
 
 export function getSlaStatus(dueDate: Date | null, now: Date = new Date()): SlaStatus {
   if (!dueDate) return "unscored"

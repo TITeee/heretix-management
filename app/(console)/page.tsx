@@ -25,6 +25,7 @@ import { readCountUnit } from "@/lib/count-unit-server"
 import { countUnitNote, type CountUnit } from "@/lib/count-unit"
 import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
 import { connection } from "next/server"
+import { loadSlaConfig } from "@/lib/sla-dates"
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -83,6 +84,7 @@ async function getDashboardData(unit: CountUnit) {
     kevAlertRows,
     totalPackages,
     allTags,
+    slaConfig,
   ] = await Promise.all([
     prisma.asset.count(),
     // Totals, statuses, SLA, the weekly trends and the time to resolve, in one pass
@@ -111,6 +113,7 @@ async function getDashboardData(unit: CountUnit) {
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
       select: { id: true, name: true, type: true, color: true, isDefault: true },
     }),
+    loadSlaConfig(),
   ])
   const { total: totalAlerts, open: openAlerts, kev: kevCount } = summary.totals
   // C1 / C2: the Internet Facing and Mission Critical tiers, summed from the per-asset counts
@@ -125,7 +128,8 @@ async function getDashboardData(unit: CountUnit) {
   }
   const internetFacingSeverity = severityOf(internetFacingIds)
   const missionCriticalSeverity = severityOf(missionCriticalIds)
-  const slaSeverityData = summary.sla
+  const bodMode = slaConfig.mode === "bod_26_04"
+  const slaSeverityData = summary.sla.map((s) => s.status === "Unscored" && bodMode ? { ...s, status: "Upgrade" as const } : s)
   const mttrData = summary.mttr
   const recentAlerts = onePerFinding(recentAlertRows, unit, 10)
   const kevAlerts = onePerFinding(kevAlertRows, unit, 10)
@@ -292,6 +296,7 @@ async function getDashboardData(unit: CountUnit) {
     // The instant the tag cards' "24h" counts began, for the links behind those rows.
     since24h: since24h.toISOString(),
     slaSeverityData,
+    bodMode,
     overallSeverity,
     statusBreakdown,
     mttrData,
@@ -329,6 +334,7 @@ export default async function DashboardPage({
     tagData,
     since24h,
     slaSeverityData,
+    bodMode,
     overallSeverity,
     statusBreakdown,
     mttrData,
@@ -449,12 +455,14 @@ export default async function DashboardPage({
                     </button>
                   } />
                   <TooltipContent side="right" className="flex flex-col items-start gap-1 max-w-xs text-left">
-                    <p>The deadline for each severity is set in Settings → SLA. The groups below are fixed.</p>
+                    <p>{bodMode ? "Deadlines follow CISA's BOD 26-04 (Settings → SLA)." : "The deadline for each severity is set in Settings → SLA."} The groups below are fixed.</p>
                     <p><strong>Overdue</strong>: past the deadline</p>
                     <p><strong>Urgent</strong>: due within 24 hours</p>
                     <p><strong>Warning</strong>: due within 7 days</p>
                     <p><strong>OK</strong>: more than 7 days remaining</p>
-                    <p><strong>Unscored</strong>: no severity rating (or CVSS 0.0), so no deadline</p>
+                    {bodMode
+                      ? <p><strong>Upgrade</strong>: no deadline, fixed at the next upgrade</p>
+                      : <p><strong>Unscored</strong>: no severity rating (or CVSS 0.0), so no deadline</p>}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>

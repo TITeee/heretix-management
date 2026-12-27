@@ -32,6 +32,13 @@ async function write(alerts: Alert[][], timelines: Record<string, string> = {}):
 }
 
 describe("alertXlsxRow", () => {
+  it("names the BOD 26-04 timeline, blank when there is none", () => {
+    const cell = (a: Alert) => alertXlsxRow(a, "")[col("BOD 26-04 Timeline")]
+    expect(cell(alert({ bodTimeline: "3d_forensic" }))).toBe("3 days and forensic triage")
+    expect(cell(alert({ bodTimeline: "next_upgrade" }))).toBe("Next upgrade")
+    expect(cell(alert())).toBeNull()
+  })
+
   it("writes the list's and the Overview's fields, one alert per row", () => {
     const row = alertXlsxRow(alert(), "2026-10-01 00:00 UTC Alert detected")
     expect(row).toHaveLength(ALERT_XLSX_COLUMNS.length)

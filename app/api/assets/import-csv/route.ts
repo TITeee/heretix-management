@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { syncDueDates } from "@/lib/sla-dates"
 import { auth } from "@/lib/auth"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
@@ -139,6 +140,11 @@ export const POST = withApiErrorHandling("assets.importCsv", async (req: NextReq
   const results = await runImport(rows as RawCsvRow[], !!updateExisting, !!commit)
 
   if (commit) {
+    // A row can tag an existing asset Internet Facing, which BOD 26-04 due dates depend on.
+    const hostnames = [...new Set(results.filter((r) => r.status === "update").map((r) => r.hostname))]
+    const touched = await prisma.asset.findMany({ where: { hostname: { in: hostnames } }, select: { id: true } })
+    await syncDueDates({ assetIds: touched.map((a) => a.id) })
+
     const created = results.filter((r) => r.status === "create").length
     const updated = results.filter((r) => r.status === "update").length
     const skipped = results.filter((r) => r.status === "skip").length

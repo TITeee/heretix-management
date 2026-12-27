@@ -68,7 +68,23 @@ Every count, chart, badge colour, filter, Slack rule, and due date uses the same
 - Only when an alert has no severity is the tier taken from the score (9.0+, 7.0+, 4.0+, above 0).
 - The score is shown as the number on the badge, coloured by the tier, with its CVSS version beside it in the detail panel.
 
-**SLA due dates** (Settings → SLA) come from the tier: Critical and High in hours, Medium and Low in days, and a fixed override for CISA KEV alerts. An alert with no tier (unrated, or CVSS 0.0) has no due date and shows as *Unscored*. A due date is recalculated when the tier or KEV status changes. After changing the SLA settings, **Recalculate** applies them to existing open alerts. SLA tracking can be turned off, which hides the Due column and filter.
+**SLA due dates** (Settings → SLA) follow one of two rules: the severity tier (the default) or [BOD 26-04](#bod-26-04-due-dates). By severity, they come from the tier: Critical and High in hours, Medium and Low in days, and a fixed override for CISA KEV alerts. An alert with no tier (unrated, or CVSS 0.0) has no due date and shows as *Unscored*. A due date is recalculated when the tier or KEV status changes. After changing the SLA settings, **Recalculate** applies them to existing open alerts. SLA tracking can be turned off, which hides the Due column and filter.
+
+### BOD 26-04 due dates
+
+With **Due dates follow: BOD 26-04**, due dates follow Table 1 of CISA's Binding Operational Directive 26-04 ([Prioritizing Security Updates Based on Risk](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk)) instead of the severity tier. The timelines are CISA's and cannot be edited; Settings shows the whole table. They come from four facts:
+
+| Fact | Where it comes from |
+|---|---|
+| Publicly exposed | The asset has the default tag **Internet Facing**. Every other asset counts as not exposed, so tag the ones that are |
+| In KEV | CISA's KEV catalog, via heretix-api |
+| Automatable, Technical Impact | CISA's assessment of the CVE (Vulnrichment SSVC), via heretix-api. For a CVE that CISA has not assessed, and a finding with no CVE, the directive's own default applies: not automatable, total impact. The detail panel marks it as assumed |
+
+- An alert gets 3 days (with forensic triage in the most serious cases), 14 days, 60 days, or **Next upgrade**. The last has no due date, is a choice of its own in the Due filter, and is left out of the report's on-time rate. The executive report's notes say how many there are, and its CSV has a column for them.
+- Days count from detection or from the day CISA added the CVE to KEV, whichever is earlier, so an alert can be overdue as soon as it is raised. CISA gives that day without a time, so the alert is due when the last day ends (UTC).
+- Dates are brought up to date after a scan, after the metadata refresh, when an asset gets or loses the Internet Facing tag, and when a closed alert is opened again. Switching between the two rules recalculates every open and in-progress alert.
+- After upgrading from an earlier version, CISA's assessments are filled in by the next metadata refresh, or by a scan with a heretix-api later than 0.15.0. Until then every CVE counts as not assessed.
+- The detail panel shows the four facts behind an alert's timeline. The directive's other duties, such as the forensic triage itself and reporting to CISA, are not covered.
 
 Shown next to the tier, never mixed into it:
 

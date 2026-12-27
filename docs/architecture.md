@@ -50,6 +50,7 @@ Route handlers are thin: they check the session, parse the request, and call int
 | `lib/heretix-api.ts` | The only client of heretix-api. URL and key come from Settings first, then the environment |
 | `lib/severity.ts` | `getAlertSeverityTier`, the one rule for an alert's severity tier, and the counts and filters built on it |
 | `lib/sla.ts` | Due dates from the tier and KEV; SLA status |
+| `lib/bod-26-04.ts`, `lib/sla-dates.ts` | CISA's BOD 26-04 table; due dates set in bulk, by either rule |
 | `lib/vex.ts` | CycloneDX VEX export and import mapping |
 | `lib/distro-priority.ts`, `lib/fix-status.ts` | Display and sort order for the distro rating and fix status |
 | `lib/slack.ts`, `lib/ai.ts` | Slack notifications; the AI Insight chat |

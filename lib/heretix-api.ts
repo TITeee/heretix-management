@@ -31,6 +31,13 @@ export type VulnSearchResult = {
   isKev: boolean
   epssScore: number | null
   epssPercentile: number | null
+  /**
+   * The day CISA added the CVE to KEV, and CISA's SSVC answers about it ("yes" / "no",
+   * "partial" / "total"); null when CISA has none. Optional: older heretix-api omits them.
+   */
+  kevDateAdded?: string | null
+  ssvcAutomatable?: string | null
+  ssvcTechnicalImpact?: string | null
   fixedVersion: string | null
   /**
    * The distro's own rating of this CVE for the matched package, verbatim

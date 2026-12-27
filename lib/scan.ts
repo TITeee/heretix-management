@@ -7,7 +7,9 @@ import { writeInSlices } from "@/lib/in-slices"
 import { scanQueue } from "@/lib/scan-queue"
 import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
 import { logger } from "@/lib/logger"
-import { calculateDueDate, DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
+import { calculateDueDate } from "@/lib/sla"
+import { loadSlaConfig, syncDueDates, writeCisaFacts } from "@/lib/sla-dates"
+import { cisaFactsOf, sameCisaFacts, type CisaFacts } from "@/lib/bod-26-04"
 import { diffAlertMetadata } from "@/lib/alert-metadata"
 import {
   AUTO_RESOLVE_PREFIX, MISSING_GRACE_MS, RESOLVE_REASONS, dataRereadSince, decideAbsentAlerts, isCompleteBatchResult, relatedSources,
@@ -73,17 +75,7 @@ async function scanAssetNow(
   if (!asset) throw new Error(`Asset not found: ${assetId}`)
 
   // Load SLA configuration
-  const slaSetting = await prisma.setting.findUnique({
-    where: { key: "sla_config" },
-  })
-  let slaConfig = DEFAULT_SLA_CONFIG
-  if (slaSetting) {
-    try {
-      slaConfig = JSON.parse(slaSetting.value) as SlaConfig
-    } catch {
-      // Use default if parsing fails
-    }
-  }
+  const slaConfig = await loadSlaConfig()
 
   // The scan before this one: a package update since then is what lets an
   // alert that vanished be resolved at once (see lib/scan-resolve.ts).
@@ -172,6 +164,9 @@ async function scanAssetNow(
         isKev: true,
         epssScore: true,
         epssPercentile: true,
+        kevDateAdded: true,
+        ssvcAutomatable: true,
+        ssvcTechnicalImpact: true,
         fixedVersion: true,
         detectedAt: true,
         sourcePackage: true,
@@ -287,6 +282,20 @@ async function scanAssetNow(
       if (unchanged) return
       await prisma.alert.update({ where: { id: alert.id }, data: fields })
       Object.assign(alert, fields)
+    }
+
+    // CISA's facts about each CVE, which BOD 26-04 due dates follow. Written together, by
+    // value: they are the same few combinations over all alerts, and the first scan after
+    // an upgrade fills them in on every one.
+    const pendingCisa = new Map<string, { facts: CisaFacts; ids: string[] }>()
+    const syncCisaFacts = (alert: (typeof existingAlerts)[number], v: VulnSearchResult) => {
+      const facts = cisaFactsOf(v)
+      if (!facts || sameCisaFacts(alert, facts)) return
+      const key = JSON.stringify(facts)
+      const group = pendingCisa.get(key)
+      if (group) group.ids.push(alert.id)
+      else pendingCisa.set(key, { facts, ids: [alert.id] })
+      Object.assign(alert, facts)
     }
 
     // A finding that is reported again must not stay closed because an earlier scan
@@ -420,6 +429,7 @@ async function scanAssetNow(
         reopenIfAutoResolved(existing)
         await reopenIfFixAvailable(existing)
         await syncScanOnlyFields(existing, scanOnly)
+        syncCisaFacts(existing, v)
         await applyRoleApplicability(existing, v, notApplicable)
         return
       }
@@ -446,6 +456,7 @@ async function scanAssetNow(
         // for any other match, so the change surfaces as a normal severity_changed
         // event (and Slack ping) rather than a silent overwrite.
         await updateMetadataIfChanged(prior, v)
+        syncCisaFacts(prior, v)
         // Move it in both indexes so the reconciliation below sees it under the id
         // the scan reported, rather than closing it as no longer detected.
         alertsByFinding.delete(findingKey(packageName, packageVersion, alias))
@@ -474,6 +485,7 @@ async function scanAssetNow(
       const epssScore = v.epssScore ?? null
       const epssPercentile = v.epssPercentile ?? null
       const fixedVersion = v.fixedVersion ?? null
+      const cisaFacts = cisaFactsOf(v) ?? { kevDateAdded: null, ssvcAutomatable: null, ssvcTechnicalImpact: null }
 
       const newAlert: Prisma.AlertCreateManyInput = {
         id,
@@ -490,6 +502,7 @@ async function scanAssetNow(
         isKev,
         epssScore,
         epssPercentile,
+        ...cisaFacts,
         fixedVersion,
         approximateMatch: v.approximateMatch ?? false,
         detectedAt,
@@ -532,6 +545,7 @@ async function scanAssetNow(
         isKev,
         epssScore,
         epssPercentile,
+        ...cisaFacts,
         fixedVersion,
         detectedAt,
         reopenOnFix: false,
@@ -647,6 +661,10 @@ async function scanAssetNow(
         }),
       ])
     })
+
+    for (const { facts, ids } of pendingCisa.values()) await writeCisaFacts(ids, facts)
+    // Once the new, changed and reopened alerts are all saved.
+    await syncDueDates({ assetIds: [assetId] })
 
     // Alerts reported again are no longer missing.
     const reappeared = existingAlerts.filter((a) =>

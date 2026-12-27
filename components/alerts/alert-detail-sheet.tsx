@@ -29,6 +29,8 @@ import { useRouter } from "next/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { cn } from "@/lib/utils"
 import { getSlaStatus, formatDaysUntilDue } from "@/lib/sla"
+import { INTERNET_FACING_TAG } from "@/lib/default-tags"
+import { BodTimelineDetail, type BodTimelineAlert } from "@/components/alerts/bod-timeline"
 import { graceEndsAt } from "@/lib/scan-resolve"
 import { STATUS_LABELS, STATUS_COLORS } from "@/lib/severity"
 import { EVENT_LABELS } from "@/lib/alerts/event-text"
@@ -858,7 +860,8 @@ export function AlertDetailSheet({
   // When a scan first found the alert no longer reported by heretix-api, if it is
   // waiting out the grace period before being auto-resolved. Read from the alert
   // itself because not every list that opens this sheet carries the field.
-  const [fetchedMissing, setFetchedMissing] = useState<{ alertId: string; missingSince: string | null } | null>(null)
+  // Its BOD 26-04 timeline and what that follows come with it, for the same reason.
+  const [fetchedMissing, setFetchedMissing] = useState<{ alertId: string; missingSince: string | null; bod: BodTimelineAlert | null } | null>(null)
   // Package tags of each group member, by member alert id. Package tags are
   // keyed by package name, so siblings can differ from the alert's own.
   const [fetchedMemberTags, setFetchedMemberTags] = useState<{ alertId: string; byId: Record<string, AlertTag[]> } | null>(null)
@@ -962,8 +965,8 @@ export function AlertDetailSheet({
     fetch(`/api/alerts/${alertId}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
-      .then((a: { missingSince?: string | null } | null) => {
-        if (!cancelled) setFetchedMissing({ alertId, missingSince: a?.missingSince ?? null })
+      .then((a: ({ missingSince?: string | null } & BodTimelineAlert) | null) => {
+        if (!cancelled) setFetchedMissing({ alertId, missingSince: a?.missingSince ?? null, bod: a })
       })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1101,6 +1104,7 @@ export function AlertDetailSheet({
   const missingSince = fetchedMissing?.alertId === alert.id && fetchedMissing.missingSince
     ? new Date(fetchedMissing.missingSince)
     : null
+  const bod = fetchedMissing?.alertId === alert.id ? fetchedMissing.bod : null
   const grouped = group && group.members.length > 1 ? group : null
   const memberTags = (memberId: string) =>
     memberId === alert.id
@@ -1361,11 +1365,17 @@ export function AlertDetailSheet({
                         </>
                       ) : (
                         <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
-                          Unscored (no CVSS score yet)
+                          {bod?.bodTimeline === "next_upgrade" ? "Next upgrade" : "Unscored (no CVSS score yet)"}
                         </Badge>
                       )}
                     </div>
                   </div>
+                )}
+                {slaEnabled && bod && (
+                  <BodTimelineDetail
+                    alert={bod}
+                    exposed={alertTags ? alertTags.assetTags.some((t) => t.name === INTERNET_FACING_TAG) : null}
+                  />
                 )}
               </div>
             </section>

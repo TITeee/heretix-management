@@ -9,7 +9,7 @@ const period = (resolved: number, onTimeRate: number | null, mttrCriticalDays: n
 
 const scope = (label: string, previous: PeriodNumbers, trendOverdue: number[] = []): ScopeNumbers => ({
   key: label, kind: "tag", label, assets: 2,
-  open: { alerts: 10, kev: 1, critical: 3, malicious: 0, overdue: 2, kevOverdue: 0, overdueLong: 1 },
+  open: { alerts: 10, kev: 1, critical: 3, malicious: 0, overdue: 2, kevOverdue: 0, overdueLong: 1, nextUpgrade: 5 },
   fixes: { changes: 4, alerts: 7, kevChanges: 1, kevAlerts: 1 },
   noFix: { alerts: 3, kev: 0, critical: 1 },
   period: period(5, 2 / 3, 6.25), previous, trend: [], trendOverdue, trendAged: trendOverdue.map((v) => v * 10),
@@ -18,6 +18,7 @@ const scope = (label: string, previous: PeriodNumbers, trendOverdue: number[] = 
 
 const report = {
   unit: "binary",
+  slaMode: "severity",
   period: { from: new Date("2026-10-01T00:00:00Z"), to: new Date("2026-11-01T00:00:00Z") },
   scopes: [scope("All assets", period(0, null, null), [4, 5, 3]), scope("=Sales", period(1, 1, 2))],
 } as unknown as ExecutiveReport
@@ -26,9 +27,9 @@ describe("executiveCsv", () => {
   it("writes one row per scope, this period then the previous one, rates rounded", () => {
     const [header, all, sales] = executiveCsv(report).split("\r\n")
     const columns = header.split(",")
-    expect(columns).toHaveLength(42)
+    expect(columns).toHaveLength(43)
     expect(columns[40]).toBe('"Status"')
-    // The unit every row is counted in, last so the earlier columns keep their places.
+    // The unit every row is counted in, after the rest so the earlier columns keep their places.
     expect(columns[41]).toBe('"Counted By"')
     expect(columns[36]).toBe('"Median Time To Resolve Critical (days)"')
     expect(columns.slice(32, 36)).toEqual([
@@ -48,6 +49,12 @@ describe("executiveCsv", () => {
     expect(sales.split(",").slice(32, 36)).toEqual(['""', '""', '""', '""']) // no history
     // A tag name that would start a formula is written as text.
     expect(sales.startsWith(`"'=Sales"`)).toBe(true)
+  })
+
+  it("gives the findings left to the next upgrade only when due dates follow BOD 26-04", () => {
+    const last = (r: ExecutiveReport) => executiveCsv(r).split("\r\n").slice(0, 2).map((line) => line.split(",")[42])
+    expect(last(report)).toEqual(['"Next Upgrade (BOD 26-04)"', '""'])
+    expect(last({ ...report, slaMode: "bod_26_04" })).toEqual(['"Next Upgrade (BOD 26-04)"', '"5"'])
   })
 
   it("names the file after the period, and the unit when it counts by source package", () => {

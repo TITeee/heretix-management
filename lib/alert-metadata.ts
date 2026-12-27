@@ -141,7 +141,8 @@ export function diffAlertMetadata(
   const tierOrKevChanged =
     getAlertSeverityTier(incoming.severity ?? null, incoming.cvssScore ?? null) !== getAlertSeverityTier(alert.severity, alert.cvssScore) ||
     (incoming.isKev ?? false) !== alert.isKev
-  const dueDate = tierOrKevChanged
+  // BOD 26-04 dates follow other facts, and are set together afterwards (syncDueDates).
+  const dueDate = tierOrKevChanged && slaConfig.mode !== "bod_26_04"
     ? calculateDueDate(incoming.severity ?? null, incoming.cvssScore ?? null, incoming.isKev ?? false, alert.detectedAt, slaConfig)
     : undefined
 

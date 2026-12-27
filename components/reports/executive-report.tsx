@@ -426,6 +426,15 @@ function Notes({ report }: { report: ExecutiveReport }) {
           resolved by the due date (the target in the SLA settings), or more open findings are past the due date than when the period started.
           On track: neither.
         </li>
+        {report.slaMode === "bod_26_04" && (
+          <>
+            <li>
+              Due dates follow CISA&apos;s BOD 26-04. {n(report.scopes[0].open.nextUpgrade)} open findings have no due date: they are to be fixed at the next
+              upgrade, and are not counted as overdue or in the on-time rate.
+            </li>
+            <li>Findings resolved before the switch to BOD 26-04 keep the due date they had, so a period that spans the switch mixes both rules.</li>
+          </>
+        )}
         <li>A crown marks an asset tagged {MISSION_CRITICAL_TAG}, a globe one tagged {INTERNET_FACING_TAG}.</li>
         <li>Past counts are rebuilt from each finding&apos;s history of status changes, VEX imports included.</li>
         <li>Long overdue means over {OVERDUE_LONG_DAYS} days past the due date; not checked means no package list or vulnerability check in the last {SCAN_STALE_DAYS} days.</li>

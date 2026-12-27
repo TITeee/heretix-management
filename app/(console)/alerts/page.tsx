@@ -1,25 +1,13 @@
 import { prisma } from "@/lib/db"
 import { AlertsTableClient } from "./alerts-table-client"
 import { AlertsList } from "./alerts-list"
-import { DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
+import { loadSlaConfig } from "@/lib/sla-dates"
 import { severityTierFromKey, severityTierWhere } from "@/lib/severity"
 import { loadAllListAlerts } from "@/lib/alerts/load-all"
 import { parseAlertQuery } from "@/lib/alerts/query-params"
 import { alertListFacets, listAlertPage } from "@/lib/alerts/query"
 
 type SearchParams = Record<string, string | string[] | undefined>
-
-async function loadSlaConfig(): Promise<SlaConfig> {
-  const slaSetting = await prisma.setting.findUnique({ where: { key: "sla_config" } })
-  if (slaSetting) {
-    try {
-      return { ...DEFAULT_SLA_CONFIG, ...(JSON.parse(slaSetting.value) as Partial<SlaConfig>) }
-    } catch {
-      // Use default if parsing fails
-    }
-  }
-  return DEFAULT_SLA_CONFIG
-}
 
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams

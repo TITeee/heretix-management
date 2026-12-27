@@ -74,6 +74,7 @@ async function seed() {
         severity: pick(SEVERITIES), cvssScore: pick(SCORES), isKev: rand() < 0.15, epssScore: rand() < 0.3 ? null : Math.round(rand() * 1000) / 1000,
         ecosystem: pick(ECOSYSTEMS), sources: some(SOURCES, 2), distroPriority: pick(PRIORITIES), fixStatus: pick(FIX_STATUSES), fixedVersion: pick(FIXED_VERSIONS), distroAdvisory: pick(DISTRO_ADVISORIES),
         detectedAt: new Date(NOW.getTime() - Math.floor(rand() * 90) * 24 * HOUR),
+        bodTimeline: rand() < 0.5 ? "next_upgrade" : null,
         dueDate: rand() < 0.2 ? null : new Date(NOW.getTime() + (Math.floor(rand() * 40) - 10) * 12 * HOUR),
       }
       // A finding usually hits several binary packages of one family.
@@ -163,7 +164,7 @@ function randomQuery(): AlertQuery {
   maybe(0.2, "tag", () => some(tagIds, 2).join(","))
   maybe(0.25, "dependency", () => some(["direct", "indirect"], 2).join(","))
   maybe(0.2, "inventory", () => some(["present", "missing"], 2).join(","))
-  maybe(0.25, "due", () => some(["overdue", "urgent", "warning", "ok", "unscored"], 3).join(","))
+  maybe(0.25, "due", () => some(["overdue", "urgent", "warning", "ok", "next_upgrade", "unscored"], 3).join(","))
   maybe(0.2, "distro", () => some(["Red Hat: low", "Red Hat: important", "Ubuntu: medium", "Microsoft: moderate", NONE], 3).join(","))
   maybe(0.2, "fixStatus", () => some(["affected", "deferred", "will_not_fix", "mystery", NONE], 3).join(","))
   maybe(0.25, "fix", () => some(["available", "none"], 2).join(","))

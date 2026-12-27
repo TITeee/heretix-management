@@ -1,43 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
+import { DEFAULT_SLA_CONFIG, SLA_MODES, type SlaConfig } from "@/lib/sla"
+import { loadSlaConfig, recalculateDueDates } from "@/lib/sla-dates"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { createAuditLog } from "@/lib/audit"
 import { readJsonBody } from "@/lib/request-body"
 
 const NUMBER_FIELDS = ["slaCriticalHours", "slaHighHours", "slaMediumDays", "slaLowDays", "kevSlaHours", "onTimeTargetPercent"] as const
 
-/** The saved setting over the defaults, as the Alerts due dates read it. */
-async function currentConfig(): Promise<SlaConfig> {
-  const setting = await prisma.setting.findUnique({ where: { key: "sla_config" } })
-  if (!setting) return DEFAULT_SLA_CONFIG
-  try {
-    return { ...DEFAULT_SLA_CONFIG, ...(JSON.parse(setting.value) as Partial<SlaConfig>) }
-  } catch {
-    return DEFAULT_SLA_CONFIG
-  }
-}
-
 export const GET = withApiErrorHandling("settings.sla.get", async (req: NextRequest) => {
   const session = await auth()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const setting = await prisma.setting.findUnique({
-    where: { key: "sla_config" },
-  })
-
-  if (!setting) {
-    return NextResponse.json(DEFAULT_SLA_CONFIG)
-  }
-
-  try {
-    const config = JSON.parse(setting.value) as Partial<SlaConfig>
-    return NextResponse.json({ ...DEFAULT_SLA_CONFIG, ...config })
-  } catch {
-    // If parsing fails, return defaults
-    return NextResponse.json(DEFAULT_SLA_CONFIG)
-  }
+  return NextResponse.json(await loadSlaConfig())
 })
 
 export const POST = withApiErrorHandling("settings.sla.update", async (req: NextRequest) => {
@@ -59,10 +35,16 @@ export const POST = withApiErrorHandling("settings.sla.update", async (req: Next
     return NextResponse.json({ error: "slaEnabled must be true or false" }, { status: 400 })
   }
 
-  const before = await currentConfig()
+  if (config.mode !== undefined && !SLA_MODES.includes(config.mode)) {
+    return NextResponse.json({ error: `mode must be one of ${SLA_MODES.join(", ")}` }, { status: 400 })
+  }
+
+  const before = await loadSlaConfig()
   // Validate config
-  const validated = {
+  const validated: SlaConfig = {
     slaEnabled: config.slaEnabled ?? DEFAULT_SLA_CONFIG.slaEnabled,
+    // Kept when left out: a caller that does not know of modes must not switch it.
+    mode: config.mode ?? before.mode,
     slaCriticalHours: Math.max(1, config.slaCriticalHours ?? DEFAULT_SLA_CONFIG.slaCriticalHours),
     slaHighHours: Math.max(1, config.slaHighHours ?? DEFAULT_SLA_CONFIG.slaHighHours),
     slaMediumDays: Math.max(1, config.slaMediumDays ?? DEFAULT_SLA_CONFIG.slaMediumDays),
@@ -83,6 +65,15 @@ export const POST = withApiErrorHandling("settings.sla.update", async (req: Next
     action: "sla_updated",
     detail: changed.length > 0 ? changed.map((k) => `${k}: ${before[k]} -> ${validated[k]}`).join(", ") : "no change",
   })
+
+  // The two modes date alerts by different rules, so none may keep the other's.
+  if (validated.mode !== before.mode) {
+    const updated = await recalculateDueDates()
+    await createAuditLog({
+      userId: session.user.id, userEmail: session.user.email,
+      action: "sla_recalculated", detail: `alerts: ${updated}`,
+    })
+  }
 
   return NextResponse.json(validated)
 })

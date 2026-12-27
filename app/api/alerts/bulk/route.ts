@@ -6,6 +6,7 @@ import { createAuditLog } from "@/lib/audit"
 import { parseAlertQuery } from "@/lib/alerts/query-params"
 import { allListAlertIds } from "@/lib/alerts/query"
 import { readJsonBody } from "@/lib/request-body"
+import { syncDueDates } from "@/lib/sla-dates"
 
 // Ignoring needs a reason per alert (see PATCH /api/alerts/[id]), which a bulk
 // change does not carry.
@@ -82,6 +83,11 @@ export const POST = withApiErrorHandling("alerts.bulk", async (req: NextRequest)
         data: chunk.map((a) => ({ alertId: a.id, type: "status_changed", data: { from: a.status, to: status, userName } })),
       }),
     ])
+  }
+
+  // Due dates are not kept up to date while an alert is closed.
+  if (status !== "resolved") {
+    await syncDueDates({ alertIds: changing.filter((a) => a.status !== "open" && a.status !== "in_progress").map((a) => a.id) })
   }
 
   if (changing.length > 0) {

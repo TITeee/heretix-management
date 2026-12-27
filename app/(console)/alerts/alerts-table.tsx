@@ -14,7 +14,7 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/comp
 import { STATUS_LABELS, getAlertSeverityTier } from "@/lib/severity"
 import { SeverityBadge } from "@/components/alerts/vuln-detail-tabs"
 import { AlertDetailSheet, StatusIcon, statusColorClass, statusSelectStyle, StatusOptionLabel } from "@/components/alerts/alert-detail-sheet"
-import { formatDaysUntilDue, getSlaStatus } from "@/lib/sla"
+import { alertSlaStatus, formatDaysUntilDue } from "@/lib/sla"
 import { distroPriorityLabel, distroPrioritySortKey } from "@/lib/distro-priority"
 import { fixStatusLabel, fixStatusSortKey } from "@/lib/fix-status"
 import { fixSourceOf } from "@/lib/fix-source"
@@ -470,11 +470,12 @@ export function buildColumns(onStatusChange: (id: string, status: string) => voi
       </Button>
     ),
     cell: ({ row }) => {
-      const status = getSlaStatus(row.original.dueDate ? new Date(row.original.dueDate) : null)
+      const status = alertSlaStatus(row.original)
       const colorClass = status === "overdue" ? "text-red-600 font-medium" : status === "urgent" ? "text-orange-600 font-medium" : status === "warning" ? "text-yellow-600" : status === "unscored" ? "text-blue-600" : "text-muted-foreground"
       return (
         <span className={`text-xs ${colorClass}`} suppressHydrationWarning>
-          {formatDaysUntilDue(row.original.dueDate ? new Date(row.original.dueDate) : null)}
+          {status === "next_upgrade" ? "Next upgrade" : formatDaysUntilDue(row.original.dueDate ? new Date(row.original.dueDate) : null)}
+          {row.original.bodTimeline === "3d_forensic" && <span title="BOD 26-04: forensic triage as well"> · Forensic</span>}
         </span>
       )
     },
@@ -531,6 +532,7 @@ export const DUE_OPTIONS = [
   { value: "urgent", label: "Urgent" },
   { value: "warning", label: "Warning" },
   { value: "ok", label: "OK" },
+  { value: "next_upgrade", label: "Next upgrade (BOD 26-04)" },
   { value: "unscored", label: "Unscored" },
 ]
 

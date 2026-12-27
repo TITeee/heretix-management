@@ -57,11 +57,14 @@ const COLUMNS: [string, (s: ScopeNumbers) => string | number | null][] = [
 // Last, so the earlier columns keep their places: what a finding is in every row
 // (lib/count-unit.ts), "binary" (every alert) or "source" (per source package).
 const UNIT_COLUMN = "Counted By"
+// Added after it: the open findings with no due date under BOD 26-04; empty when due dates follow the severity.
+const NEXT_UPGRADE_COLUMN = "Next Upgrade (BOD 26-04)"
 
 export function executiveCsv(report: ExecutiveReport): string {
-  const lines = [[...COLUMNS.map(([name]) => name), UNIT_COLUMN].map((name) => escapeCSV(name)).join(",")]
+  const lines = [[...COLUMNS.map(([name]) => name), UNIT_COLUMN, NEXT_UPGRADE_COLUMN].map((name) => escapeCSV(name)).join(",")]
   for (const scope of report.scopes) {
-    lines.push([...COLUMNS.map(([, pick]) => escapeCSV(pick(scope))), escapeCSV(report.unit)].join(","))
+    const nextUpgrade = report.slaMode === "bod_26_04" ? scope.open.nextUpgrade : null
+    lines.push([...COLUMNS.map(([, pick]) => escapeCSV(pick(scope))), escapeCSV(report.unit), escapeCSV(nextUpgrade)].join(","))
   }
   return lines.join("\r\n")
 }

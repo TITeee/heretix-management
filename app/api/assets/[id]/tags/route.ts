@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody, stringList } from "@/lib/request-body"
+import { INTERNET_FACING_TAG } from "@/lib/default-tags"
+import { syncDueDates } from "@/lib/sla-dates"
 
 // An omitted or empty list is "nothing to do on this side", not an error.
 function optionalList(value: unknown): string[] | null {
@@ -44,6 +46,10 @@ export const POST = withApiErrorHandling("assets.tags.update", async (
     prisma.assetTag.createMany({ data: add.map((tagId) => ({ tagId, assetId })), skipDuplicates: true }),
     prisma.assetTag.deleteMany({ where: { assetId, tagId: { in: remove } } }),
   ])
+
+  // BOD 26-04 due dates depend on whether the asset is exposed.
+  const exposureChanged = await prisma.tag.count({ where: { id: { in: [...add, ...remove] }, name: INTERNET_FACING_TAG } })
+  if (exposureChanged > 0) await syncDueDates({ assetIds: [assetId] })
 
   return new NextResponse(null, { status: 204 })
 })

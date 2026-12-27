@@ -19,6 +19,11 @@ describe("alert export format", () => {
     expect(streamed).toBe(JSON.stringify(alerts.map(alertJsonRecord), null, 2))
   })
 
+  it("has the BOD 26-04 timeline, null when there is none", () => {
+    expect(alertJsonRecord(alert({ bodTimeline: "next_upgrade" })).bodTimeline).toBe("next_upgrade")
+    expect(alertJsonRecord(alert()).bodTimeline).toBeNull()
+  })
+
   it("names the file by date", () => {
     expect(exportFilename("xlsx", new Date("2026-10-20T23:00:00Z"))).toBe("alerts-2026-10-20.xlsx")
   })

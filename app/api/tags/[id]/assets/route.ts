@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody, stringList } from "@/lib/request-body"
+import { INTERNET_FACING_TAG } from "@/lib/default-tags"
+import { syncDueDates } from "@/lib/sla-dates"
 
 export const POST = withApiErrorHandling("tags.assets.update", async (
   req: NextRequest,
@@ -22,7 +24,7 @@ export const POST = withApiErrorHandling("tags.assets.update", async (
   if (body.action !== "add" && body.action !== "remove") {
     return NextResponse.json({ error: "action must be add or remove" }, { status: 400 })
   }
-  const tag = await prisma.tag.findUnique({ where: { id: tagId }, select: { type: true } })
+  const tag = await prisma.tag.findUnique({ where: { id: tagId }, select: { type: true, name: true } })
   if (!tag) return NextResponse.json({ error: "Tag not found" }, { status: 404 })
   if (tag.type !== "asset") return NextResponse.json({ error: "This is a package tag: assets can only go under an asset tag" }, { status: 400 })
   if (body.action === "add") {
@@ -39,6 +41,9 @@ export const POST = withApiErrorHandling("tags.assets.update", async (
   } else if (body.action === "remove") {
     await prisma.assetTag.deleteMany({ where: { tagId, assetId: { in: assetIds } } })
   }
+
+  // BOD 26-04 due dates depend on whether the asset is exposed.
+  if (tag.name === INTERNET_FACING_TAG) await syncDueDates({ assetIds })
 
   return new NextResponse(null, { status: 204 })
 })

@@ -39,7 +39,7 @@ const INVENTORIES = ["present", "missing"] as const
 const FIXES = ["available", "none"] as const
 const IN_USES = ["yes", "no", "unknown"] as const
 const DISTRO_DATA = ["distro", "red_hat"] as const
-const DUE_STATUSES: SlaStatus[] = ["overdue", "urgent", "warning", "ok", "unscored"]
+const DUE_STATUSES: SlaStatus[] = ["overdue", "urgent", "warning", "ok", "next_upgrade", "unscored"]
 
 export type AlertQuery = {
   page: number

@@ -3,7 +3,8 @@ import type { CountUnit } from "@/lib/count-unit"
 import { loadOpenPlan } from "@/lib/remediation-data"
 import type { RemediationAction, RemediationKind, RemediationPlan } from "@/lib/remediation"
 import { getScanStatuses } from "@/lib/scan-status"
-import { DEFAULT_SLA_CONFIG, type SlaConfig } from "@/lib/sla"
+import { DEFAULT_SLA_CONFIG, type SlaConfig, type SlaMode } from "@/lib/sla"
+import { INTERNET_FACING_TAG } from "@/lib/default-tags"
 import {
   acceptedRisks, flows, maliciousOpen, noFixRisks, openAt, openNow,
   type Flows, type OpenNow,
@@ -27,8 +28,7 @@ export const OVERDUE_LONG_DAYS = 30
 export const AGED_DAYS = 90
 /** An asset not scanned for this long is listed as having a gap. */
 export const SCAN_STALE_DAYS = 7
-/** The default tag marking assets exposed to the internet (prisma/seed.ts). */
-export const INTERNET_FACING_TAG = "Internet Facing"
+export { INTERNET_FACING_TAG }
 /** The default tag marking the assets the business cannot do without (prisma/seed.ts). */
 export const MISSION_CRITICAL_TAG = "Mission Critical"
 
@@ -63,7 +63,7 @@ export type ScopeNumbers = {
   kind: ScopeKind
   label: string
   assets: number
-  open: { alerts: number; kev: number; critical: number; malicious: number; overdue: number; kevOverdue: number; overdueLong: number }
+  open: { alerts: number; kev: number; critical: number; malicious: number; overdue: number; kevOverdue: number; overdueLong: number; nextUpgrade: number }
   fixes: { changes: number; alerts: number; kevChanges: number; kevAlerts: number }
   noFix: { alerts: number; kev: number; critical: number }
   period: PeriodNumbers
@@ -104,6 +104,8 @@ export type ExecutiveReport = {
   lastMetadataRefresh: Date | null
   /** The share of findings to resolve by their due date (the SLA settings), 0 to 1. */
   onTimeTarget: number
+  /** What due dates follow, by the SLA settings: the severity, or BOD 26-04. */
+  slaMode: SlaMode
   /** The tags whose assets the report covers; empty when it covers every asset. */
   tags: { id: string; name: string }[]
   /** The assets covered first, then each tag (and, covering every asset, the assets with none). */
@@ -309,7 +311,7 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
       open: {
         alerts: sum((r) => r.alerts), kev: sum((r) => r.kev), critical: sum((r) => r.critical),
         malicious: sum((r) => r.malicious), overdue: sum((r) => r.overdue), kevOverdue: sum((r) => r.kevOverdue),
-        overdueLong: sum((r) => r.overdueLong),
+        overdueLong: sum((r) => r.overdueLong), nextUpgrade: sum((r) => r.nextUpgrade),
       },
       fixes,
       noFix: { alerts: sum((r) => r.noFix), kev: sum((r) => r.noFixKev), critical: sum((r) => r.noFixCritical) },
@@ -424,6 +426,7 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
     trendPoints: points,
     lastMetadataRefresh: refresh?.executedAt ?? null,
     onTimeTarget,
+    slaMode: slaConfig.mode,
     tags: chosen.map((t) => ({ id: t.id, name: t.name })),
     scopes,
     decisions: {

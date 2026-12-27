@@ -27,6 +27,7 @@ export function alertJsonRecord(a: Alert) {
     notes: a.notes,
     detectedAt: new Date(a.detectedAt).toISOString(),
     dueDate: a.dueDate ? new Date(a.dueDate).toISOString() : null,
+    bodTimeline: a.bodTimeline ?? null,
     resolvedAt: a.resolvedAt ? new Date(a.resolvedAt).toISOString() : null,
     updatedAt: new Date(a.updatedAt).toISOString(),
   }

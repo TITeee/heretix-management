@@ -5,6 +5,7 @@
  * of thousands of alerts is written as it is read and never held whole.
  * Server-only (exceljs).
  */
+import { BOD_TIMELINES, isBodTimeline } from "@/lib/bod-26-04"
 import ExcelJS from "exceljs"
 import type { Writable } from "node:stream"
 import type { Alert } from "@/lib/alerts/list-filters"
@@ -85,6 +86,8 @@ export const ALERT_XLSX_COLUMNS: Column[] = [
   { header: "Notes", width: 40, value: (a) => a.notes, wrap: true },
   { header: "Detected (UTC)", width: 17, value: (a) => date(a.detectedAt), numFmt: DATE_FORMAT },
   { header: "Due Date (UTC)", width: 17, value: (a) => date(a.dueDate), numFmt: DATE_FORMAT },
+  // Blank unless the SLA settings are on BOD 26-04.
+  { header: "BOD 26-04 Timeline", width: 24, value: (a) => (isBodTimeline(a.bodTimeline) ? BOD_TIMELINES[a.bodTimeline].label : null) },
   { header: "Resolved (UTC)", width: 17, value: (a) => date(a.resolvedAt), numFmt: DATE_FORMAT },
   { header: "Updated (UTC)", width: 17, value: (a) => date(a.updatedAt), numFmt: DATE_FORMAT },
   { header: "Timeline", width: 80, value: (_a, timeline) => timeline, wrap: true },
