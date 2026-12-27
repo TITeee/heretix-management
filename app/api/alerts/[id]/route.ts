@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { isIgnoreReason, IGNORE_REASONS, REASON_REQUIRES_JUSTIFICATION } from "@/lib/vex"
+import { ALERT_STATUSES, isAlertStatus } from "@/lib/alerts/status"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 
@@ -28,6 +29,9 @@ export const PATCH = withApiErrorHandling("alerts.update", async (
   const { id } = await params
   const body = await readJsonBody(req)
   const { status, notes, vexJustification, ignoreReason } = body
+  if (status !== undefined && !isAlertStatus(status)) {
+    return NextResponse.json({ error: `status must be one of ${ALERT_STATUSES.join(", ")}` }, { status: 400 })
+  }
   // Why the alert is set aside, recorded on the event of the change as the Remediation tab's
   // bulk accept records its memo, so the timeline and the reports show it.
   const comment = typeof body?.comment === "string" ? body.comment.trim() : ""

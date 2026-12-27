@@ -56,6 +56,16 @@ describe("PATCH /api/alerts/[id]", () => {
     expect(res.status).toBe(401)
   })
 
+  it.each(["closed", "OPEN", "", null, 1, ["open"]])("rejects the unknown status %j and changes nothing", async (status) => {
+    const alert = await createAlert({ status: "ignored", ignoreReason: "accepted_risk" })
+    const res = await patch(alert.id, { status, notes: "memo" })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("status must be one of open, in_progress, resolved, ignored")
+
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toEqual(alert)
+    expect(await prisma.alertEvent.count({ where: { alertId: alert.id } })).toBe(0)
+  })
+
   it("requires an ignoreReason when setting status to ignored", async () => {
     const alert = await createAlert()
     const res = await patch(alert.id, { status: "ignored" })
