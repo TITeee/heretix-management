@@ -99,6 +99,36 @@ describe("/api/settings", () => {
     }
   })
 
+  it("does not send the saved key to another server, when testing or after saving", async () => {
+    await prisma.setting.createMany({ data: [
+      { key: "HERETIX_API_KEY", value: "stored-key-123456" },
+      { key: "HERETIX_API_URL", value: "http://localhost:5000" },
+    ] })
+    const test = (url: string, apiKey: string) => TEST_CONNECTION(new NextRequest("http://localhost/api/settings/test", {
+      method: "POST", body: JSON.stringify({ url, apiKey }),
+    }))
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200 }))
+    try {
+      for (const url of ["http://127.0.0.1:5000", "http://localhost:5001", "https://localhost:5000"]) {
+        const res = await test(url, "••••3456")
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toContain("enter the API key again")
+        expect((await patch({ HERETIX_API_URL: url, HERETIX_API_KEY: "••••3456" })).status).toBe(400)
+        expect((await patch({ HERETIX_API_URL: url })).status).toBe(400)
+      }
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(await stored("HERETIX_API_URL")).toBe("http://localhost:5000")
+
+      // The same server under another path, and a key typed again.
+      expect((await patch({ HERETIX_API_URL: "http://localhost:5000/api", HERETIX_API_KEY: "••••3456" })).status).toBe(200)
+      expect((await test("http://127.0.0.1:5000", "typed-key")).status).toBe(200)
+      expect((await patch({ HERETIX_API_URL: "http://127.0.0.1:5000", HERETIX_API_KEY: "typed-key" })).status).toBe(200)
+      expect(await stored("HERETIX_API_KEY")).toBe("typed-key")
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   it("answers a body over the limit with 413", async () => {
     const res = await patch({ AI_MODEL: "x".repeat(2 * 1024 * 1024) })
     expect(res.status).toBe(413)

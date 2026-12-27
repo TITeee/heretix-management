@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { fetchNoRedirect } from "@/lib/fetch-no-redirect"
 
 export async function getHeretixApiUrl(): Promise<string> {
   const setting = await prisma.setting.findUnique({ where: { key: "HERETIX_API_URL" } })
@@ -157,7 +158,7 @@ export async function batchSearch(
   for (let attempt = 0; ; attempt++) {
     let res: Response
     try {
-      res = await fetch(`${baseUrl}/api/v1/vulnerabilities/search/batch`, {
+      res = await fetchNoRedirect(`${baseUrl}/api/v1/vulnerabilities/search/batch`, {
         method: "POST",
         headers,
         body: JSON.stringify({ packages, ...(options.excludeUnfixed && { excludeUnfixed: true }) }),
@@ -204,7 +205,7 @@ export type SourceStatus = {
 /** Whether each data source heretix-api collects is up to date; null from a heretix-api that does not say (404). */
 export async function getSourceStatus(): Promise<SourceStatus[] | null> {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
-  const res = await fetch(`${baseUrl}/api/v1/sources/status`, { headers, signal: AbortSignal.timeout(30_000) })
+  const res = await fetchNoRedirect(`${baseUrl}/api/v1/sources/status`, { headers, signal: AbortSignal.timeout(30_000) })
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`heretix-api source status error: ${res.status} ${(await res.text()).slice(0, 200)}`)
   const data = await res.json()
@@ -226,7 +227,7 @@ export async function searchVulnerabilities(params: {
   if (params.limit) query.set("limit", String(params.limit))
   if (params.offset) query.set("offset", String(params.offset))
 
-  const res = await fetch(
+  const res = await fetchNoRedirect(
     `${baseUrl}/api/v1/vulnerabilities/search?${query}`,
     { headers, signal: AbortSignal.timeout(30_000) }
   )
@@ -290,7 +291,7 @@ export async function suggestPackages(params: {
   const query = new URLSearchParams({ q: params.q })
   if (params.ecosystem) query.set("ecosystem", params.ecosystem)
 
-  const res = await fetch(
+  const res = await fetchNoRedirect(
     `${baseUrl}/api/v1/vulnerabilities/suggest?${query}`,
     { headers, signal: AbortSignal.timeout(10_000) }
   )
@@ -332,7 +333,7 @@ export async function findCpeForCve(cveId: string, product: string): Promise<Cve
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
   const query = new URLSearchParams({ product })
 
-  const res = await fetch(
+  const res = await fetchNoRedirect(
     `${baseUrl}/api/v1/vulnerabilities/${encodeURIComponent(cveId)}/cpe?${query}`,
     { headers, signal: AbortSignal.timeout(10_000) }
   )
@@ -368,7 +369,7 @@ export async function searchByCPE(cpe: string, options: { waitOnRateLimit?: bool
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
   const query = new URLSearchParams({ cpe })
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(
+    const res = await fetchNoRedirect(
       `${baseUrl}/api/v1/vulnerabilities/search/cpe?${query}`,
       { headers, signal: AbortSignal.timeout(30_000) }
     )
@@ -391,7 +392,7 @@ export async function searchByCPE(cpe: string, options: { waitOnRateLimit?: bool
 export async function getVulnerabilityById(id: string, options: { waitOnRateLimit?: boolean } = {}) {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(
+    const res = await fetchNoRedirect(
       `${baseUrl}/api/v1/vulnerabilities/${encodeURIComponent(id)}`,
       { headers, signal: AbortSignal.timeout(15_000) }
     )
@@ -410,7 +411,7 @@ export async function getVulnerabilityById(id: string, options: { waitOnRateLimi
 
 export async function getStats() {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
-  const res = await fetch(`${baseUrl}/api/v1/vulnerabilities/stats`, {
+  const res = await fetchNoRedirect(`${baseUrl}/api/v1/vulnerabilities/stats`, {
     headers,
     signal: AbortSignal.timeout(10_000),
   })
@@ -438,7 +439,7 @@ export async function listCatalog(params: { q?: string } = {}): Promise<CatalogL
   const query = new URLSearchParams()
   if (params.q) query.set("q", params.q)
 
-  const res = await fetch(
+  const res = await fetchNoRedirect(
     `${baseUrl}/api/v1/catalog?${query}`,
     { headers, signal: AbortSignal.timeout(10_000) }
   )

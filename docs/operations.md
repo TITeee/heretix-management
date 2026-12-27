@@ -208,6 +208,9 @@ On first start, the container creates the database schema before the console ans
 - heretix-api answers: `curl http://localhost:5000/health` on its server.
 - the key is heretix-api's `API_KEY` (not `ADMIN_API_KEY`).
 - with heretix-api on another server, `HERETIX_API_URL` points there and its port 5000 is reachable. A URL with `localhost` never works from inside the container; with heretix-api on the same server, leave `HERETIX_API_URL` unset (it defaults to `http://host.docker.internal:5000`).
+- the URL is heretix-api's own address. A redirect (a proxy from `http://` to `https://`, a login page) is not followed; the message names where it leads.
+
+The saved API key is only sent to the server it was saved for: when the scheme, host or port of the URL changes, enter the key again.
 
 ### The admin password was lost
 

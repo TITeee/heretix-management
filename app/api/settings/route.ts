@@ -5,7 +5,9 @@ import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { EDITABLE_SETTING_KEYS, SECRET_SETTING_KEYS, isMaskedSecret, maskSecret } from "@/lib/settings-keys"
+import { API_KEY_NEEDED, changesHeretixApiHost } from "@/lib/settings-store"
 import { assertPublicHttpUrl } from "@/lib/url-guard"
+import { getHeretixApiKey } from "@/lib/heretix-api"
 import { retentionProblem, RETENTION_KEYS } from "@/lib/retention"
 
 // Keys any signed-in user may read — a non-admin only needs the AI Insight
@@ -71,6 +73,11 @@ export const PATCH = withApiErrorHandling("settings.update", async (req: NextReq
     const problem = (await urlProblem(key, value)) ?? retentionProblem(key, value)
     if (problem) return NextResponse.json({ error: problem }, { status: 400 })
     updates.push([key, value])
+  }
+  const changed = new Map(updates)
+  const newUrl = changed.get("HERETIX_API_URL")
+  if (newUrl !== undefined && !changed.has("HERETIX_API_KEY") && await changesHeretixApiHost(newUrl) && await getHeretixApiKey()) {
+    return NextResponse.json({ error: API_KEY_NEEDED }, { status: 400 })
   }
 
   await Promise.all(

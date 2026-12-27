@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { fetchNoRedirect } from "@/lib/fetch-no-redirect"
 import { getAlertSeverityTier } from "@/lib/severity"
 import type { SourceStatus } from "@/lib/heretix-api"
 import { parseCountUnit, type CountUnit } from "@/lib/count-unit"
@@ -113,7 +114,7 @@ export async function notifySlackIfNeeded(params: {
     assetName, triggerType, unit === "source" ? groupByFinding(filtered) : filtered, unit, tagRows.map((t) => t.name)
   )
 
-  await fetch(cfg.SLACK_WEBHOOK_URL, {
+  await fetchNoRedirect(cfg.SLACK_WEBHOOK_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
@@ -200,7 +201,7 @@ export function buildMessage(
 }
 
 export async function testSlackWebhook(url: string): Promise<void> {
-  const res = await fetch(url, {
+  const res = await fetchNoRedirect(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: "✅ heretix-management Slack test successful" }),
@@ -250,7 +251,7 @@ async function slackWebhookUrl(): Promise<string | null> {
 }
 
 async function postToSlack(url: string, text: string): Promise<void> {
-  await fetch(url, {
+  await fetchNoRedirect(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
@@ -324,7 +325,7 @@ export function buildSourceChangesMessage(
 export async function notifySlackSourceChanges(changes: { failing: SourceStatus[]; recovered: SourceStatus[] }): Promise<boolean> {
   const url = await slackWebhookUrl()
   if (!url) return false
-  const res = await fetch(url, {
+  const res = await fetchNoRedirect(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: buildSourceChangesMessage(changes) }),
