@@ -9,7 +9,7 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-import { notifySlackIfNeeded, type AlertSummary } from "./slack"
+import { buildScanFailureMessage, notifySlackIfNeeded, type AlertSummary } from "./slack"
 
 const fetchMock = vi.fn()
 
@@ -158,5 +158,26 @@ describe("Slack notice: shared summary format", () => {
   it("skips the package summary when there is one package", async () => {
     await detected([alert({ note: undefined }), alert({ externalId: "CVE-2026-0009", note: undefined })])
     expect(sentText()).not.toContain("Most affected packages")
+  })
+})
+
+describe("names in a Slack message", () => {
+  it("cannot mention the channel, make a link or start a line", async () => {
+    const bad = "<!channel>\n<https://example.test|a> &"
+    const safe = "&lt;!channel&gt; &lt;https://example.test|a&gt; &amp;"
+    tagNames.push(bad)
+    for (const triggerType of ["detected", "scan_held"] as const) {
+      fetchMock.mockClear()
+      await notifySlackIfNeeded({ assetName: bad, assetTagIds: ["t"], triggerType, alerts: [
+        alert({ packageName: bad, packageVersion: bad, externalId: bad, note: bad }), alert(),
+      ] })
+      const text = sentText()
+      expect(text).not.toMatch(/[<>]/)
+      expect(text).toContain(`on *${safe}*`)
+      expect(text).toContain(`Tags: ${safe}`)
+    }
+    const failed = buildScanFailureMessage(1, [{ assetName: bad, error: "<!here> down" }])
+    expect(failed).not.toMatch(/[<>]/)
+    expect(failed).toContain("&lt;!here&gt; down")
   })
 })

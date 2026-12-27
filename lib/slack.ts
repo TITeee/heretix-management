@@ -20,6 +20,14 @@ export type AlertSummary = {
   note?: string
 }
 
+/**
+ * Text from the data (asset, package and tag names, errors) as part of a message: one line, and
+ * nothing Slack reads as a mention ("<!channel>") or a link. Applied after any cut in length.
+ */
+function slackText(s: string): string {
+  return s.replace(/[\s\x00-\x1f\x7f]+/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
 type TriggerType = "detected" | "severity_changed" | "kev_added" | "fix_available" | "scan_held" | "reopened"
 
 const SEVERITY_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
@@ -132,7 +140,7 @@ const MAX_PACKAGES = 5
 /** "Tags: production, web (+2)", or nothing for an asset without tags. */
 function tagLine(tags: string[]): string {
   if (tags.length === 0) return ""
-  const shown = tags.slice(0, MAX_TAGS).join(", ")
+  const shown = tags.slice(0, MAX_TAGS).map(slackText).join(", ")
   return `Tags: ${shown}${tags.length > MAX_TAGS ? ` (+${tags.length - MAX_TAGS})` : ""}\n`
 }
 
@@ -155,7 +163,7 @@ function summaryBody(alerts: AlertSummary[]): string {
   )
   const lines = ranked.slice(0, MAX_LISTED).map((a) => {
     const tier = severityKey(a)
-    return `${TIER_EMOJI[tier]} ${a.externalId}  ${packageLabel(a)}  ${tier}${a.isKev ? "  🔥 KEV" : ""}${a.note ? `  (${a.note})` : ""}`
+    return `${TIER_EMOJI[tier]} ${slackText(a.externalId)}  ${slackText(packageLabel(a))}  ${tier}${a.isKev ? "  🔥 KEV" : ""}${a.note ? `  (${slackText(a.note)})` : ""}`
   })
   const more = alerts.length > lines.length ? `\n…and ${alerts.length - lines.length} more` : ""
 
@@ -166,7 +174,7 @@ function summaryBody(alerts: AlertSummary[]): string {
       [...perPackage.entries()]
         .sort((x, y) => y[1] - x[1])
         .slice(0, MAX_PACKAGES)
-        .map(([name, n]) => `${name} (${n})`)
+        .map(([name, n]) => `${slackText(name)} (${n})`)
         .join(", ")
     : ""
 
@@ -188,7 +196,7 @@ export function buildMessage(
 
   if (triggerType === "scan_held") {
     const intro = "heretix-api stopped reporting an unusually large share of this asset's open alerts although their packages did not change, so none of them were auto-resolved. Check heretix-api's data."
-    return `⛔ *Scan kept ${alerts.length} alert(s) open${bySource}* on *${assetName}*\n${tagsLine}\n${intro}\n\n${body}\n\n${ts}`
+    return `⛔ *Scan kept ${alerts.length} alert(s) open${bySource}* on *${slackText(assetName)}*\n${tagsLine}\n${intro}\n\n${body}\n\n${ts}`
   }
 
   const headline =
@@ -197,7 +205,7 @@ export function buildMessage(
     : triggerType === "kev_added" ? `🔴 *${alerts.length} alert(s) added to CISA KEV${bySource}*`
     : triggerType === "detected" ? `🚨 *${alerts.length} new alert(s) detected${bySource}*`
     : `⚠️ *${alerts.length} alert(s) severity changed${bySource}*`
-  return `${headline} on *${assetName}*\n${tagsLine}\n${body}\n\n${ts}`
+  return `${headline} on *${slackText(assetName)}*\n${tagsLine}\n${body}\n\n${ts}`
 }
 
 export async function testSlackWebhook(url: string): Promise<void> {
@@ -227,9 +235,9 @@ export function buildScanFailureMessage(total: number, failures: ScanFailure[], 
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 5)
     .map(([error, names]) => {
-      const shown = names.slice(0, 4).join(", ")
+      const shown = names.slice(0, 4).map(slackText).join(", ")
       const more = names.length > 4 ? `, and ${names.length - 4} more` : ""
-      return `• ${names.length} × ${error}  (${shown}${more})`
+      return `• ${names.length} × ${slackText(error)}  (${shown}${more})`
     })
   const hidden = groups.size - lines.length
   return [
@@ -270,7 +278,7 @@ export async function notifySlackScanFailures(params: { total: number; failures:
 export async function notifySlackScanNotRun(error: string): Promise<void> {
   const url = await slackWebhookUrl()
   if (!url) return
-  const reason = error.split("\n")[0].slice(0, 300)
+  const reason = slackText(error.split("\n")[0].slice(0, 300))
   await postToSlack(url, `⛔ *Scheduled scan could not run*\n\n${reason}\n\n${new Date().toISOString()}`)
 }
 
@@ -279,7 +287,7 @@ export async function notifySlackRefreshFailed(params: { total: number; failed: 
   const url = await slackWebhookUrl()
   if (!url) return
   const what = params.error
-    ? params.error.split(/\r?\n/)[0].slice(0, 300)
+    ? slackText(params.error.split(/\r?\n/)[0].slice(0, 300))
     : `${params.failed} of ${params.total} vulnerability lookups failed`
   const text = [
     "⛔ *Scheduled metadata refresh failed*",
@@ -307,15 +315,15 @@ export function buildSourceChangesMessage(
     for (const s of changes.failing) {
       const since = s.lastSuccessAt ? `last updated ${s.lastSuccessAt.slice(0, 16).replace("T", " ")} UTC` : "never updated"
       const why = s.state === "failed"
-        ? `failed ${s.consecutiveFailures} times in a row${s.error ? `: ${s.error.split(/\r?\n/)[0].slice(0, 200)}` : ""}`
+        ? `failed ${s.consecutiveFailures} times in a row${s.error ? `: ${slackText(s.error.split(/\r?\n/)[0].slice(0, 200))}` : ""}`
         : "no successful run within its limit"
-      lines.push(`• *${s.label}*: ${why} (${since})`)
+      lines.push(`• *${slackText(s.label)}*: ${why} (${since})`)
     }
     lines.push("", "Findings from these sources are missing or out of date until they update. heretix-api's dashboard has the details.")
   }
   if (changes.recovered.length > 0) {
     if (lines.length > 0) lines.push("")
-    lines.push(`✅ *${changes.recovered.length} heretix-api data source(s) updating again*: ${changes.recovered.map((s) => s.label).join(", ")}`)
+    lines.push(`✅ *${changes.recovered.length} heretix-api data source(s) updating again*: ${changes.recovered.map((s) => slackText(s.label)).join(", ")}`)
   }
   lines.push("", now.toISOString())
   return lines.join("\n")
