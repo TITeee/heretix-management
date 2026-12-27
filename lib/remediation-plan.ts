@@ -172,8 +172,9 @@ export type PlanDocument = {
 }
 
 // A package name or version that can go into a shell command as it is: what dpkg, rpm and apk
-// allow, and nothing a shell reads specially.
-const SAFE_TOKEN = /^[A-Za-z0-9][A-Za-z0-9.+_:~-]*$/
+// allow, and nothing a shell reads specially. No hyphen at the end: "apt-get install name-" removes
+// the package. heretix-cli has the same rule (remediate/host.go).
+const SAFE_TOKEN = /^[A-Za-z0-9]([A-Za-z0-9.+_:~-]*[A-Za-z0-9.+_:~])?$/
 
 export function isSafeToken(s: string): boolean {
   return SAFE_TOKEN.test(s)

@@ -306,8 +306,8 @@ describe("the check after an rpm or apk update", () => {
 
 describe("isSafeToken", () => {
   it("takes package names and versions of dpkg, rpm and apk, and nothing a shell reads", () => {
-    for (const ok of ["libssl3", "openssl-libs", "1:3.0.7-24.el9", "3.0.11-1~deb12u2", "g++", "libstdc++6", "python3.11"]) expect(isSafeToken(ok), ok).toBe(true)
-    for (const bad of ["a b", "a;b", "$(x)", "`x`", "a'b", "-rf", "a\nb", ""]) expect(isSafeToken(bad), bad).toBe(false)
+    for (const ok of ["a", "libssl3", "openssl-libs", "1:3.0.7-24.el9", "3.0.11-1~deb12u2", "g++", "libstdc++6", "python3.11"]) expect(isSafeToken(ok), ok).toBe(true)
+    for (const bad of ["a b", "a;b", "$(x)", "`x`", "a'b", "-rf", "gzip-", "-", "a\nb", ""]) expect(isSafeToken(bad), bad).toBe(false)
   })
 })
 
