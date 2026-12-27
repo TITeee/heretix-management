@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs"
 import { authConfig } from "@/lib/auth.config"
 import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
-import { isLoginRateLimited, recordLoginFailure, clearLoginRateLimit } from "@/lib/rate-limit"
+import { claimLoginAttempt } from "@/lib/rate-limit"
 import { clientIp } from "@/lib/client-ip"
 import { auditFailedSignIn, MAX_EMAIL_LENGTH } from "@/lib/signin-audit"
 import { refreshSessionToken } from "@/lib/session-token"
@@ -62,30 +62,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const email = tooLong ? rawEmail.slice(0, MAX_EMAIL_LENGTH) : rawEmail
         const ip = clientIp(request.headers)
 
-        if (isLoginRateLimited(email, ip)) {
+        // Counted before anything is awaited, so attempts sent at once cannot pass together.
+        const attempt = claimLoginAttempt(email, ip)
+        if (!attempt) {
           logger.warn("login failed", { email, reason: "rate_limited", ip })
           await auditFailedSignIn({ email: rawEmail, reason: "rate limited", ip })
           throw new RateLimitedSignin()
         }
 
-        const user = tooLong ? null : await prisma.user.findUnique({ where: { email } })
+        let user, valid
+        try {
+          user = tooLong ? null : await prisma.user.findUnique({ where: { email } })
+          valid = await bcrypt.compare(credentials.password as string, user?.password ?? await unknownUserHash())
+        } catch (err) {
+          attempt.cancel()
+          throw err
+        }
         if (!user) {
-          await bcrypt.compare(credentials.password as string, await unknownUserHash())
-          recordLoginFailure(email, ip)
           logger.warn("login failed", { email, reason: "user_not_found", ip })
           await auditFailedSignIn({ email: rawEmail, reason: "user not found", ip })
           return null
         }
-
-        const valid = await bcrypt.compare(credentials.password as string, user.password)
         if (!valid) {
-          recordLoginFailure(email, ip)
           logger.warn("login failed", { email, reason: "invalid_password", ip })
           await auditFailedSignIn({ userId: user.id, email: rawEmail, reason: "invalid password", ip })
           return null
         }
 
-        clearLoginRateLimit(email)
+        attempt.succeeded()
         logger.info("login success", { email, ip })
         await createAuditLog({ userId: user.id, userEmail: email, action: "login", detail: `IP: ${ip}` })
         return { id: user.id, email: user.email, name: user.name, role: user.role, sessionVersion: user.sessionVersion }

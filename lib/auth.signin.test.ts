@@ -66,3 +66,26 @@ describe("sign-in audit rows", () => {
     expect(failures.at(-1)![0].detail).toContain("the rest are not recorded here")
   })
 })
+
+describe("sign-in attempts sent at once", () => {
+  it("check no more passwords than the limit, however many arrive together", async () => {
+    findUnique.mockResolvedValue({ ...user, email: "burst@example.com" })
+    // The right password is the last one, as a guesser would find it.
+    compare.mockImplementation(async (password: string) => { await new Promise((r) => setTimeout(r, 5)); return password === "right" })
+    const outcomes = await Promise.allSettled(Array.from({ length: 40 }, (_, i) =>
+      authorize({ email: "burst@example.com", password: i === 39 ? "right" : `wrong${i}` }, request("203.0.113.40"))))
+    expect(compare).toHaveBeenCalledTimes(5)
+    expect(outcomes.filter((o) => o.status === "rejected")).toHaveLength(35)
+    expect(outcomes.some((o) => o.status === "fulfilled" && o.value !== null)).toBe(false)
+  })
+
+  it("are not used up while the database is unreachable", async () => {
+    findUnique.mockRejectedValue(new Error("down"))
+    for (let i = 0; i < 30; i++) {
+      await expect(authorize({ email: "outage@example.com", password: "p" }, request("203.0.113.41"))).rejects.toThrow("down")
+    }
+    findUnique.mockResolvedValue({ ...user, email: "outage@example.com" })
+    compare.mockResolvedValue(true)
+    expect(await authorize({ email: "outage@example.com", password: "good" }, request("203.0.113.41"))).toMatchObject({ id: "u1" })
+  })
+})

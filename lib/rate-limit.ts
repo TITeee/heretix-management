@@ -9,7 +9,7 @@ const WINDOW_MS = 15 * 60 * 1000
 const MAX_ATTEMPTS_PER_EMAIL = 5
 const MAX_ATTEMPTS_PER_IP = 20
 
-// A bucket is made by a failed attempt and, once its window is over, has nothing left to say,
+// A bucket is made by an attempt and, once its window is over, has nothing left to say,
 // so a client that tries a new email or address every time makes buckets nobody reads again.
 // Without a sweep they pile up until the process restarts. The limiters therefore sweep what
 // has expired (at most once a minute, by the next failure, so there is no timer), and keep at
@@ -38,15 +38,17 @@ function sweep(buckets: Map<string, Bucket>, now: number): void {
   }
 }
 
-function record(buckets: Map<string, Bucket>, key: string): void {
+/** Counts one for `key`; what it returns takes that one back from the window it was counted in. */
+function record(buckets: Map<string, Bucket>, key: string): () => void {
   const now = Date.now()
   sweep(buckets, now)
-  const bucket = buckets.get(key)
+  let bucket = buckets.get(key)
   if (!bucket || now > bucket.resetAt) {
     // Deleted first, so that a window that starts again goes to the end of the map's order:
     // that order is the order of the windows' ends, and the cap drops from its front.
     buckets.delete(key)
-    buckets.set(key, { count: 1, resetAt: now + WINDOW_MS })
+    bucket = { count: 1, resetAt: now + WINDOW_MS }
+    buckets.set(key, bucket)
     while (buckets.size > MAX_BUCKETS) {
       const oldest = buckets.keys().next().value
       if (oldest === undefined) break
@@ -55,22 +57,39 @@ function record(buckets: Map<string, Bucket>, key: string): void {
   } else {
     bucket.count++
   }
+  const counted = bucket
+  return () => {
+    counted.count--
+    if (counted.count <= 0 && buckets.get(key) === counted) buckets.delete(key)
+  }
 }
 
-export function isLoginRateLimited(email: string, ip: string): boolean {
-  return (
-    isLimited(emailBuckets, email, MAX_ATTEMPTS_PER_EMAIL) ||
-    isLimited(ipBuckets, ip, MAX_ATTEMPTS_PER_IP)
-  )
+export type LoginAttempt = {
+  /** The sign-in worked: the email starts afresh, and the address gets this attempt back. */
+  succeeded(): void
+  /** No password was judged (the database was unreachable, say): the attempt does not count. */
+  cancel(): void
 }
 
-export function recordLoginFailure(email: string, ip: string): void {
-  record(emailBuckets, email)
-  record(ipBuckets, ip)
-}
-
-export function clearLoginRateLimit(email: string): void {
-  emailBuckets.delete(email)
+/**
+ * Counts one sign-in attempt, or returns null when the email or the address has used up its
+ * attempts. It is counted here, before the password is checked, and not once it proved wrong:
+ * the check takes a while, and every attempt sent in that time would find the count still low.
+ */
+export function claimLoginAttempt(email: string, ip: string): LoginAttempt | null {
+  if (isLimited(emailBuckets, email, MAX_ATTEMPTS_PER_EMAIL) || isLimited(ipBuckets, ip, MAX_ATTEMPTS_PER_IP)) return null
+  const giveBackEmail = record(emailBuckets, email)
+  const giveBackIp = record(ipBuckets, ip)
+  return {
+    succeeded() {
+      emailBuckets.delete(email)
+      giveBackIp()
+    },
+    cancel() {
+      giveBackEmail()
+      giveBackIp()
+    },
+  }
 }
 
 // How many failed sign-ins the audit log takes in one window, from however many
