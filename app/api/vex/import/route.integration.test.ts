@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { auth } from "@/lib/auth"
+import { GET } from "../route"
 import { POST } from "./route"
 
 vi.mock("@/lib/auth", () => ({
@@ -204,6 +205,55 @@ describe("POST /api/vex/import", () => {
     const updated = await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })
     expect(updated.status).toBe(status)
     expect(updated.resolvedAt !== null).toBe(status === "resolved")
+  })
+
+  describe("a pkg:generic statement", () => {
+    const fortios = { packageName: "FortiOS", packageVersion: "7.4.3", ecosystem: "advisory" }
+    const generic = (ref: string, versions?: object[]) => ({
+      bomFormat: "CycloneDX",
+      vulnerabilities: [{ id: "CVE-2026-1111", affects: [{ ref, ...(versions ? { versions } : {}) }], analysis: { state: "false_positive" } }],
+    })
+
+    it.each([
+      ["an appliance", fortios],
+      ["a package of no known ecosystem", { packageName: "php", packageVersion: "8.2.1", ecosystem: "" }],
+      ["a product with spaces in its name", { packageName: "Windows Server 2022", packageVersion: "10.0.20348.2000", ecosystem: "product" }],
+    ])("is read back from our own export for %s", async (_, pkg) => {
+      const { asset, alert } = await createAssetWithAlert({ ...pkg, status: "ignored", ignoreReason: "false_positive" })
+      const exported = await (await GET(new NextRequest(`http://localhost/api/vex?assetId=${asset.id}`))).json()
+      expect(exported.vulnerabilities[0].affects[0].ref).toMatch(/^pkg:generic\//)
+      await prisma.alert.update({ where: { id: alert.id }, data: { status: "open", ignoreReason: null } })
+
+      const res = await POST(importRequest(asset.id, exported))
+      expect(await res.json()).toEqual({ applied: 1, skipped: 0, notFound: 0, unsupportedRange: 0 })
+      expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({ status: "ignored", ignoreReason: "false_positive" })
+    })
+
+    it("matches a version listed beside the ref", async () => {
+      const { asset } = await createAssetWithAlert(fortios)
+      const res = await POST(importRequest(asset.id, generic("pkg:generic/FortiOS", [{ version: "7.4.3" }])))
+      expect(await res.json()).toMatchObject({ applied: 1, notFound: 0 })
+    })
+
+    it("applies to every alert the export would write that way, and to no npm or OS package of the same name", async () => {
+      const same = { packageName: "openssl", packageVersion: "3.0.7" }
+      const { asset, alert } = await createAssetWithAlert({ ...same, ecosystem: "product" })
+      for (const ecosystem of ["", "npm", "Alpine:v3.21"]) {
+        await prisma.alert.create({ data: { assetId: asset.id, ...same, ecosystem, externalId: "CVE-2026-1111", sources: ["osv"] } })
+      }
+      const res = await POST(importRequest(asset.id, generic("pkg:generic/openssl@3.0.7")))
+      expect(await res.json()).toMatchObject({ applied: 2 })
+      const rows = await prisma.alert.findMany({ where: { assetId: alert.assetId }, orderBy: { ecosystem: "asc" } })
+      expect(Object.fromEntries(rows.map((r) => [r.ecosystem, r.status]))).toEqual({ "": "ignored", product: "ignored", npm: "open", "Alpine:v3.21": "open" })
+    })
+
+    it("leaves another version and another asset alone", async () => {
+      const { asset } = await createAssetWithAlert(fortios)
+      expect(await (await POST(importRequest(asset.id, generic("pkg:generic/FortiOS@7.4.4")))).json()).toMatchObject({ applied: 0, notFound: 1 })
+      const other = await prisma.asset.create({ data: { name: "host-2", hostname: "host-2", osId: "", osVersionId: "", osName: "" } })
+      expect(await (await POST(importRequest(other.id, generic("pkg:generic/FortiOS@7.4.3")))).json()).toMatchObject({ applied: 0, notFound: 1 })
+      expect(await prisma.alert.count({ where: { status: "open" } })).toBe(1)
+    })
   })
 
   it("reports unsupportedRange for a VERS-range affected version instead of guessing", async () => {

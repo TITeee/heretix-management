@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
-import { parsePURL } from "@/lib/purl"
+import { buildPURL, parsePURL } from "@/lib/purl"
 import { isVexJustification } from "@/lib/vex"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
 
@@ -107,18 +107,26 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
         }
 
         for (const version of versions) {
+          // pkg:generic is what the export writes for everything without a PURL type of its own
+          // (an appliance, a Microsoft product, a package of no known ecosystem), so it names no
+          // ecosystem to look for: any alert that would be exported that way is meant, and none of
+          // an npm or OS package that happens to share the name.
+          const generic = parsed.type === "generic"
           const where = {
             assetId,
             externalId: cveId,
             packageName: parsed.name,
             packageVersion: version,
-            ...(parsed.ecosystem ? { ecosystem: parsed.ecosystem } : {}),
+            ...(parsed.ecosystem && !generic ? { ecosystem: parsed.ecosystem } : {}),
           }
 
-          const alerts = await prisma.alert.findMany({
+          const found = await prisma.alert.findMany({
             where,
-            select: { id: true, status: true, vexJustification: true, ignoreReason: true },
+            select: { id: true, status: true, vexJustification: true, ignoreReason: true, ecosystem: true },
           })
+          const alerts = generic
+            ? found.filter((a) => buildPURL(parsed.name, version, a.ecosystem).startsWith("pkg:generic/"))
+            : found
 
           if (alerts.length === 0) { notFound++; continue }
 
