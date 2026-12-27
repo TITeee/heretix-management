@@ -41,6 +41,9 @@ const DAY_MS = 24 * HOUR_MS
  *
  * Rules:
  * - If alert is KEV, use fixed KEV SLA (hours)
+ * - A CVE that joined KEV after the alert was raised (kevNoticedAt) gets the KEV SLA
+ *   from then on, not from a detection that may be weeks back, and never a later date
+ *   than its severity gives. Joining KEV so makes no alert overdue in the past
  * - Otherwise, the SLA for its severity tier (getAlertSeverityTier: the
  *   severity field, with the CVSS score only as a fallback), so an alert
  *   rated MEDIUM with no score still gets a due date, and a CVSS v2 10.0
@@ -53,10 +56,11 @@ export function calculateDueDate(
   cvssScore: number | null,
   isKev: boolean,
   detectedAt: Date,
-  config: SlaConfig = DEFAULT_SLA_CONFIG
+  config: SlaConfig = DEFAULT_SLA_CONFIG,
+  kevNoticedAt: Date | null = null
 ): Date | null {
   // KEV overrides the severity-based SLA
-  if (isKev) {
+  if (isKev && !kevNoticedAt) {
     return new Date(detectedAt.getTime() + config.kevSlaHours * HOUR_MS)
   }
 
@@ -68,7 +72,11 @@ export function calculateDueDate(
     na: null,
   }
   const ms = durationMs[getAlertSeverityTier(severity, cvssScore)]
-  return ms === null ? null : new Date(detectedAt.getTime() + ms)
+  const due = [
+    ...(ms === null ? [] : [detectedAt.getTime() + ms]),
+    ...(isKev && kevNoticedAt ? [kevNoticedAt.getTime() + config.kevSlaHours * HOUR_MS] : []),
+  ]
+  return due.length === 0 ? null : new Date(Math.min(...due))
 }
 
 /**

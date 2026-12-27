@@ -48,17 +48,20 @@ function setBodDates(scope: Prisma.Sql): Prisma.Sql {
     WHERE a."id" = want."id" AND (a."bodTimeline" IS DISTINCT FROM want.timeline OR a."dueDate" IS DISTINCT FROM want.due)`
 }
 
-/** By severity: calculateDueDate (lib/sla.ts) as SQL. */
+/** By severity: calculateDueDate (lib/sla.ts) as SQL. LEAST passes over a NULL. */
 function setSeverityDates(config: SlaConfig, scope: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`
     WITH want AS (
-      SELECT a."id", a."detectedAt" + CASE
-        WHEN a."isKev" THEN ${config.kevSlaHours}::float8
-        WHEN a."severityTier" = 'critical' THEN ${config.slaCriticalHours}::float8
-        WHEN a."severityTier" = 'high' THEN ${config.slaHighHours}::float8
-        WHEN a."severityTier" = 'medium' THEN ${config.slaMediumDays * 24}::float8
-        WHEN a."severityTier" = 'low' THEN ${config.slaLowDays * 24}::float8
-      END * interval '1 hour' AS due
+      SELECT a."id", LEAST(
+        a."detectedAt" + CASE
+          WHEN a."isKev" AND a."kevNoticedAt" IS NULL THEN ${config.kevSlaHours}::float8
+          WHEN a."severityTier" = 'critical' THEN ${config.slaCriticalHours}::float8
+          WHEN a."severityTier" = 'high' THEN ${config.slaHighHours}::float8
+          WHEN a."severityTier" = 'medium' THEN ${config.slaMediumDays * 24}::float8
+          WHEN a."severityTier" = 'low' THEN ${config.slaLowDays * 24}::float8
+        END * interval '1 hour',
+        CASE WHEN a."isKev" THEN a."kevNoticedAt" + ${config.kevSlaHours}::float8 * interval '1 hour' END
+      ) AS due
       FROM "Alert" a WHERE ${ACTIVE} ${scope}
     )
     UPDATE "Alert" a SET "bodTimeline" = NULL, "dueDate" = want.due
@@ -77,8 +80,9 @@ export async function recalculateDueDates(): Promise<number> {
  * change, or a closed alert opened again (closed ones are not kept up to date): for the given
  * assets or alerts, or all of them. Under BOD 26-04 that is every active alert. By
  * severity, each alert already gets its date when it is raised or changes tier, and keeps the one
- * from older settings until someone recalculates; only an alert still dated by BOD 26-04 (closed
- * when the mode was switched, reopened since) is set right.
+ * from older settings until someone recalculates. Two kinds are set right all the same: an alert
+ * still dated by BOD 26-04 (closed when the mode was switched, reopened since), and one whose CVE
+ * joined KEV later, which versions up to 0.18.0 dated from its detection.
  */
 export async function syncDueDates({ assetIds, alertIds }: { assetIds?: string[]; alertIds?: string[] } = {}): Promise<number> {
   if (assetIds?.length === 0 || alertIds?.length === 0) return 0
@@ -86,7 +90,7 @@ export async function syncDueDates({ assetIds, alertIds }: { assetIds?: string[]
   const scope = Prisma.sql`${assetIds ? Prisma.sql`AND a."assetId" = ANY(${assetIds})` : Prisma.empty} ${alertIds ? Prisma.sql`AND a."id" = ANY(${alertIds})` : Prisma.empty}`
   return prisma.$executeRaw(config.mode === "bod_26_04"
     ? setBodDates(scope)
-    : setSeverityDates(config, Prisma.sql`${scope} AND a."bodTimeline" IS NOT NULL`))
+    : setSeverityDates(config, Prisma.sql`${scope} AND (a."bodTimeline" IS NOT NULL OR a."kevNoticedAt" IS NOT NULL)`))
 }
 
 /**

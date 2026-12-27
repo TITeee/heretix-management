@@ -68,7 +68,7 @@ Every count, chart, badge colour, filter, Slack rule, and due date uses the same
 - Only when an alert has no severity is the tier taken from the score (9.0+, 7.0+, 4.0+, above 0).
 - The score is shown as the number on the badge, coloured by the tier, with its CVSS version beside it in the detail panel.
 
-**SLA due dates** (Settings → SLA) follow one of two rules: the severity tier (the default) or [BOD 26-04](#bod-26-04-due-dates). By severity, they come from the tier: Critical and High in hours, Medium and Low in days, and a fixed override for CISA KEV alerts. An alert with no tier (unrated, or CVSS 0.0) has no due date and shows as *Unscored*. A due date is recalculated when the tier or KEV status changes. After changing the SLA settings, **Recalculate** applies them to existing open alerts. SLA tracking can be turned off, which hides the Due column and filter.
+**SLA due dates** (Settings → SLA) follow one of two rules: the severity tier (the default) or [BOD 26-04](#bod-26-04-due-dates). By severity, they come from the tier: Critical and High in hours, Medium and Low in days, and a fixed override for CISA KEV alerts. When a CVE joins KEV after its alert was raised, the KEV hours count from the scan or refresh that found it, and the due date is never later than the severity gives. An alert with no tier (unrated, or CVSS 0.0) has no due date and shows as *Unscored*. A due date is recalculated when the tier or KEV status changes. After changing the SLA settings, **Recalculate** applies them to existing open alerts. SLA tracking can be turned off, which hides the Due column and filter.
 
 ### BOD 26-04 due dates
 

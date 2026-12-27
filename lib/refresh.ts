@@ -24,7 +24,7 @@ const DEFAULT_LOOKUPS_PER_MINUTE = 900
 
 const REFRESH_ALERT_SELECT = {
   id: true, externalId: true, cvssScore: true, cvssVector: true, severity: true, isKev: true,
-  epssScore: true, epssPercentile: true, fixedVersion: true, detectedAt: true,
+  epssScore: true, epssPercentile: true, fixedVersion: true, detectedAt: true, kevNoticedAt: true,
   kevDateAdded: true, ssvcAutomatable: true, ssvcTechnicalImpact: true,
   assetId: true, packageName: true, packageVersion: true, status: true, sourcePackage: true,
 } satisfies Prisma.AlertSelect

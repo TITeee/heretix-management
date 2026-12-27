@@ -185,6 +185,10 @@ model Alert {
   severity       String?
   summary        String?
   isKev          Boolean        @default(false)
+  // When a scan or refresh found that the CVE had joined KEV since the alert was
+  // raised; null when it was in KEV from the start, or is not. The KEV due date
+  // counts from here (calculateDueDate). Not CISA's date, which is kevDateAdded.
+  kevNoticedAt   DateTime?
   epssScore      Float?
   epssPercentile Float?
   fixedVersion   String?

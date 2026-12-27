@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { diffAlertMetadata, type AlertMetadataUpdate } from "./alert-metadata"
 import { DEFAULT_SLA_CONFIG } from "./sla"
 
@@ -7,6 +7,7 @@ const alert = {
   packageVersion: "3.0.2",
   externalId: "CVE-2026-0001",
   detectedAt: new Date("2026-11-01T00:00:00Z"),
+  kevNoticedAt: null as Date | null,
   status: "open",
   cvssScore: 7.5,
   cvssVector: null,
@@ -89,11 +90,33 @@ describe("diffAlertMetadata: fix available", () => {
 })
 
 describe("diffAlertMetadata: due date", () => {
-  it("follows a change of tier or KEV by severity, and is left to syncDueDates under BOD 26-04", () => {
+  const now = new Date("2026-11-05T00:00:00Z")
+  beforeEach(() => { vi.useFakeTimers({ now }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("counts from now when the CVE joins KEV, and from detection again when it leaves", () => {
+    const joined = diffAlertMetadata(alert, incoming({ isKev: true }), DEFAULT_SLA_CONFIG).data
+    expect(joined).toMatchObject({ kevNoticedAt: now, dueDate: new Date("2026-11-05T06:00:00Z") })
+    const left = diffAlertMetadata({ ...alert, isKev: true, kevNoticedAt: now }, incoming(), DEFAULT_SLA_CONFIG).data
+    expect(left).toMatchObject({ kevNoticedAt: null, dueDate: new Date("2026-11-08T00:00:00Z") })
+  })
+
+  it("keeps when KEV was noticed through a later change of tier", () => {
+    const noticed = new Date("2026-11-03T00:00:00Z")
+    const kev = { ...alert, isKev: true, kevNoticedAt: noticed }
+    const { data } = diffAlertMetadata(kev, incoming({ isKev: true, severity: "MEDIUM", cvssScore: 5 }), DEFAULT_SLA_CONFIG)
+    expect(data).not.toHaveProperty("kevNoticedAt")
+    expect(data.dueDate).toEqual(new Date("2026-11-03T06:00:00Z"))
+    // In KEV from the start: from detection, as before.
+    const { data: start } = diffAlertMetadata({ ...kev, kevNoticedAt: null }, incoming({ isKev: true, severity: "MEDIUM", cvssScore: 5 }), DEFAULT_SLA_CONFIG)
+    expect(start.dueDate).toEqual(new Date("2026-11-01T06:00:00Z"))
+  })
+
+  it("is left to syncDueDates under BOD 26-04, which still records when KEV was noticed", () => {
     const change = incoming({ isKev: true })
-    expect(diffAlertMetadata(alert, change, DEFAULT_SLA_CONFIG).data.dueDate).toEqual(new Date("2026-11-01T06:00:00Z"))
     const bod = diffAlertMetadata(alert, change, { ...DEFAULT_SLA_CONFIG, mode: "bod_26_04" })
     expect(bod.changed).toBe(true)
     expect(bod.data).not.toHaveProperty("dueDate")
+    expect(bod.data.kevNoticedAt).toEqual(now)
   })
 })

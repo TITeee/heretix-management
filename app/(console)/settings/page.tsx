@@ -838,7 +838,7 @@ export default function SettingsPage() {
                       onChange={(e) => setSlaConfig({ ...slaConfig, kevSlaHours: Math.max(1, parseInt(e.target.value) || 1) })}
                       className="w-20"
                     />
-                    <span className="text-sm text-muted-foreground">hours (override for any severity)</span>
+                    <span className="text-sm text-muted-foreground">hours (any severity), from detection or from when the CVE is found to have joined KEV</span>
                   </div>
                 </div>
                 </>)}

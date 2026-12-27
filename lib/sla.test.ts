@@ -25,6 +25,27 @@ describe("calculateDueDate", () => {
     expect(due).toEqual(new Date(detectedAt.getTime() + DEFAULT_SLA_CONFIG.kevSlaHours * HOUR))
   })
 
+  describe("for a CVE that joined KEV after detection", () => {
+    const at = (hours: number) => new Date(detectedAt.getTime() + hours * HOUR)
+    const due = (severity: string | null, noticed: Date, isKev = true) =>
+      calculateDueDate(severity, null, isKev, detectedAt, DEFAULT_SLA_CONFIG, noticed)
+
+    it("counts the KEV hours from when that was noticed", () => {
+      expect(due("HIGH", at(100))).toEqual(at(106))
+      expect(due(null, at(5000))).toEqual(at(5006))
+    })
+
+    it("is never later than the severity gives, before or after that date", () => {
+      expect(due("HIGH", at(165))).toEqual(at(168))
+      expect(due("HIGH", at(1000))).toEqual(at(168))
+    })
+
+    it("follows the severity alone once the CVE is out of KEV", () => {
+      expect(due("HIGH", at(100), false)).toEqual(at(168))
+      expect(due(null, at(100), false)).toBeNull()
+    })
+  })
+
   it("takes the tier from the severity, not from the score", () => {
     // CVSS v2 10.0 is HIGH on the v2 scale, which has no Critical.
     const due = calculateDueDate("HIGH", 10, false, detectedAt)

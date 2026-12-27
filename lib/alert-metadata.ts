@@ -31,6 +31,7 @@ export type AlertMetadataDiff = {
     severity: string | null
     summary: string | null
     isKev: boolean
+    kevNoticedAt?: Date | null
     epssScore: number | null
     epssPercentile: number | null
     fixedVersion?: string | null
@@ -67,6 +68,7 @@ export function diffAlertMetadata(
     packageVersion: string
     externalId: string
     detectedAt: Date
+    kevNoticedAt: Date | null
     status: string
     sourcePackage?: string | null
   },
@@ -136,14 +138,17 @@ export function diffAlertMetadata(
     return { changed: false, data: { ...incoming }, events: [], slack: {} }
   }
 
+  // Kept under BOD 26-04 as well: the due dates may be switched back to the severity.
+  const kevChanged = (incoming.isKev ?? false) !== alert.isKev
+  const kevNoticedAt = !kevChanged ? alert.kevNoticedAt : incoming.isKev ? new Date() : null
+
   // The due date follows the severity tier (and KEV), not the raw score: a
   // score that moves within its tier leaves the deadline where it was.
   const tierOrKevChanged =
-    getAlertSeverityTier(incoming.severity ?? null, incoming.cvssScore ?? null) !== getAlertSeverityTier(alert.severity, alert.cvssScore) ||
-    (incoming.isKev ?? false) !== alert.isKev
+    getAlertSeverityTier(incoming.severity ?? null, incoming.cvssScore ?? null) !== getAlertSeverityTier(alert.severity, alert.cvssScore) || kevChanged
   // BOD 26-04 dates follow other facts, and are set together afterwards (syncDueDates).
   const dueDate = tierOrKevChanged && slaConfig.mode !== "bod_26_04"
-    ? calculateDueDate(incoming.severity ?? null, incoming.cvssScore ?? null, incoming.isKev ?? false, alert.detectedAt, slaConfig)
+    ? calculateDueDate(incoming.severity ?? null, incoming.cvssScore ?? null, incoming.isKev ?? false, alert.detectedAt, slaConfig, kevNoticedAt)
     : undefined
 
   return {
@@ -154,6 +159,7 @@ export function diffAlertMetadata(
       severity: incoming.severity ?? null,
       summary: incoming.summary ?? null,
       isKev: incoming.isKev ?? false,
+      ...(kevChanged && { kevNoticedAt }),
       epssScore: incoming.epssScore ?? null,
       epssPercentile: incoming.epssPercentile ?? null,
       ...(incoming.fixedVersion !== undefined && { fixedVersion: incoming.fixedVersion }),

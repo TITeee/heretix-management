@@ -232,9 +232,80 @@ describe("due dates by severity", () => {
       ["NONE", 0, false], [null, null, false], [null, 9.1, false], [null, null, true], ["CRITICAL", 9.8, true],
     ] as const
     const made = []
-    for (const [severity, cvssScore, isKev] of cases) made.push(await newAlert(asset.id, { severity, cvssScore, isKev, dueDate: new Date("2030-01-01") }))
+    // From the start, or noticed before and after the High due date (7 days).
+    for (const kevNoticedAt of [null, days(2), days(20)]) {
+      for (const [severity, cvssScore, isKev] of cases) made.push(await newAlert(asset.id, { severity, cvssScore, isKev, kevNoticedAt, dueDate: new Date("2030-01-01") }))
+    }
     await recalculateDueDates()
-    for (const a of made) expect((await read(a.id)).due, `${a.severity} ${a.cvssScore} ${a.isKev}`).toEqual(calculateDueDate(a.severity, a.cvssScore, a.isKev, a.detectedAt))
+    for (const a of made) {
+      expect((await read(a.id)).due, `${a.severity} ${a.cvssScore} ${a.isKev} ${a.kevNoticedAt}`)
+        .toEqual(calculateDueDate(a.severity, a.cvssScore, a.isKev, a.detectedAt, DEFAULT_SLA_CONFIG, a.kevNoticedAt))
+    }
+  })
+
+  const HOUR = 60 * 60 * 1000
+  const expectDueAfterNoticed = async (id: string, since: number) => {
+    const a = await prisma.alert.findUniqueOrThrow({ where: { id } })
+    expect(a.kevNoticedAt!.getTime()).toBeGreaterThanOrEqual(since)
+    expect(a.dueDate).toEqual(new Date(a.kevNoticedAt!.getTime() + 6 * HOUR))
+  }
+
+  it("count from the refresh that finds a CVE in KEV, not from detection", async () => {
+    const asset = await newAsset("h")
+    const start = Date.now()
+    const twoDaysAgo = new Date(start - 2 * DAY)
+    const recent = await newAlert(asset.id, { detectedAt: twoDaysAgo, dueDate: days(7, twoDaysAgo) })
+    const old = await newAlert(asset.id, { detectedAt: days(-60), dueDate: days(-53) })
+    vi.mocked(getVulnerabilityById).mockResolvedValue({ severity: "HIGH", cvssScore: 7.5, isKev: true })
+    await refreshMetadata()
+    await expectDueAfterNoticed(recent.id, start)
+    // Overdue by its severity already: joining KEV changes nothing about that.
+    expect((await read(old.id)).due).toEqual(days(-53))
+    // The next one finds nothing new, and does not start the hours again.
+    const before = await read(recent.id)
+    await refreshMetadata()
+    expect(await read(recent.id)).toEqual(before)
+  })
+
+  it("count from the scan that finds a CVE in KEV, but from detection when it was in KEV then", async () => {
+    const asset = await newAsset("h")
+    await prisma.package.create({ data: { assetId: asset.id, name: "lodash", version: "4", rawVersion: "4", ecosystem: "npm", source: "sbom", deps: [] } })
+    const answer = (...found: [string, boolean][]) => vi.mocked(batchSearch).mockResolvedValue([{ package: "lodash", version: "4", ecosystem: "npm", total: found.length, truncated: false, vulnerabilities: found.map(([externalId, isKev]) => ({ id: externalId, externalId, source: "nvd", sources: ["nvd"], severity: "HIGH", cvssScore: 7.5, cvssVector: null, summary: null, publishedAt: null, approximateMatch: false, isKev, epssScore: null, epssPercentile: null, fixedVersion: null })) }])
+    answer(["CVE-2026-1001", false], ["CVE-2026-1002", true])
+    await scanAsset(asset.id)
+    const [later, start] = await prisma.alert.findMany({ orderBy: { externalId: "asc" } })
+    expect(start).toMatchObject({ kevNoticedAt: null, dueDate: new Date(start.detectedAt.getTime() + 6 * HOUR) })
+    await prisma.alert.update({ where: { id: later.id }, data: { detectedAt: new Date(Date.now() - 3 * DAY) } })
+    const since = Date.now()
+    answer(["CVE-2026-1001", true], ["CVE-2026-1002", true])
+    await scanAsset(asset.id)
+    await expectDueAfterNoticed(later.id, since)
+    expect((await read(start.id)).due).toEqual(start.dueDate)
+  })
+
+  it("are set right for a CVE that joined KEV before this rule, once its alert is open", async () => {
+    const asset = await newAsset("h")
+    const wrong = { isKev: true, kevNoticedAt: days(2), dueDate: new Date(detectedAt.getTime() + 6 * HOUR) }
+    const [open, closed] = [await newAlert(asset.id, wrong), await newAlert(asset.id, { ...wrong, status: "resolved" })]
+    const right = new Date(days(2).getTime() + 6 * HOUR)
+    await syncDueDates()
+    expect((await read(open.id)).due).toEqual(right)
+    expect((await read(closed.id)).due).toEqual(wrong.dueDate)
+    expect((await patchAlert(post({ status: "open" }), params(closed.id))).status).toBe(200)
+    expect((await read(closed.id)).due).toEqual(right)
+  })
+
+  it("have the KEV rule again after BOD 26-04, when the CVE joined KEV meanwhile", async () => {
+    const asset = await newAsset("h")
+    const start = Date.now()
+    const twoDaysAgo = new Date(start - 2 * DAY)
+    const a = await newAlert(asset.id, { detectedAt: twoDaysAgo })
+    await saveSla(post({ ...DEFAULT_SLA_CONFIG, mode: "bod_26_04" }))
+    vi.mocked(getVulnerabilityById).mockResolvedValue({ severity: "HIGH", cvssScore: 7.5, isKev: true, kevDateAdded: null, ssvcAutomatable: null, ssvcTechnicalImpact: null })
+    await refreshMetadata()
+    expect(await read(a.id)).toEqual({ timeline: "14d", due: days(14, twoDaysAgo) })
+    await saveSla(post({ ...DEFAULT_SLA_CONFIG, mode: "severity" }))
+    await expectDueAfterNoticed(a.id, start)
   })
 
   it("keep a date from older settings until someone recalculates, but not one from BOD 26-04", async () => {
