@@ -23,7 +23,24 @@ export const IGNORE_REASON_HINTS: Record<IgnoreReason, string> = {
 }
 
 export function isIgnoreReason(value: unknown): value is IgnoreReason {
-  return typeof value === "string" && value in IGNORE_REASONS
+  return typeof value === "string" && Object.hasOwn(IGNORE_REASONS, value)
+}
+
+/** The nine values CycloneDX allows as `analysis.justification`. */
+export const VEX_JUSTIFICATION_LABELS: Record<string, string> = {
+  code_not_present:                              "Vulnerable code not present in this build",
+  code_not_reachable:                            "Code exists but not reachable",
+  requires_configuration:                        "Requires specific configuration to exploit",
+  requires_dependency:                           "Requires another vulnerable component",
+  requires_environment:                          "Requires specific environment to exploit",
+  protected_by_compiler:                         "Protected by compiler (stack canary, ASLR…)",
+  protected_at_runtime:                          "Protected at runtime (WAF, sandbox…)",
+  protected_at_perimeter:                        "Protected at network perimeter",
+  protected_by_mitigating_control:               "Mitigating control in place",
+}
+
+export function isVexJustification(value: unknown): value is string {
+  return typeof value === "string" && Object.hasOwn(VEX_JUSTIFICATION_LABELS, value)
 }
 
 /** Only `not_affected` carries a CycloneDX `analysis.justification`. */

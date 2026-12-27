@@ -66,6 +66,23 @@ describe("PATCH /api/alerts/[id]", () => {
     expect(await prisma.alertEvent.count({ where: { alertId: alert.id } })).toBe(0)
   })
 
+  it.each([
+    ["ignoreReason", "wont_fix"], ["ignoreReason", "toString"], ["ignoreReason", ["accepted_risk"]],
+    ["vexJustification", "because"], ["vexJustification", "constructor"], ["vexJustification", 1],
+  ])("rejects the unknown %s %j and changes nothing", async (field, value) => {
+    const alert = await createAlert({ status: "ignored", ignoreReason: "not_affected", vexJustification: "code_not_present" })
+    const res = await patch(alert.id, { [field]: value })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain(`${field} must be one of`)
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toEqual(alert)
+  })
+
+  it.each([null, ""])("still clears the reason and justification sent as %j", async (value) => {
+    const alert = await createAlert({ status: "open", ignoreReason: "not_affected", vexJustification: "code_not_present" })
+    expect((await patch(alert.id, { ignoreReason: value, vexJustification: value })).status).toBe(200)
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({ ignoreReason: null, vexJustification: null })
+  })
+
   it("requires an ignoreReason when setting status to ignored", async () => {
     const alert = await createAlert()
     const res = await patch(alert.id, { status: "ignored" })

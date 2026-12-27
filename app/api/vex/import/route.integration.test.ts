@@ -165,6 +165,18 @@ describe("POST /api/vex/import", () => {
     expect(unchanged.status).toBe("open")
   })
 
+  it("skips not_affected with a justification CycloneDX does not have, and applies the rest", async () => {
+    const { asset, alert } = await createAssetWithAlert()
+    const other = await prisma.alert.create({ data: { assetId: asset.id, packageName: "lodash", packageVersion: "4.17.20", ecosystem: "npm", externalId: "CVE-2026-2222", sources: ["osv"] } })
+    const res = await POST(importRequest(asset.id, { bomFormat: "CycloneDX", vulnerabilities: [
+      statement({ state: "not_affected", justification: "because" }),
+      statement({ state: "not_affected", justification: "code_not_reachable" }, "CVE-2026-2222"),
+    ] }))
+    expect(await res.json()).toMatchObject({ applied: 1, skipped: 1 })
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).status).toBe("open")
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: other.id } })).vexJustification).toBe("code_not_reachable")
+  })
+
   it("resolves an alert on a fixed state and sets resolvedAt", async () => {
     const { asset, alert } = await createAssetWithAlert()
 

@@ -39,7 +39,7 @@ import { distroPriorityLabel } from "@/lib/distro-priority"
 import { fixStatusLabel, borrowedFixStatusNote } from "@/lib/fix-status"
 import { distroAdvisoryUrl, distroName, fixSourceOf } from "@/lib/fix-source"
 import { FixSourceBadge, fixSourceHint } from "@/components/alerts/fix-source-badge"
-import { IGNORE_REASONS, IGNORE_REASON_HINTS, isIgnoreReason } from "@/lib/vex"
+import { IGNORE_REASONS, IGNORE_REASON_HINTS, isIgnoreReason, VEX_JUSTIFICATION_LABELS } from "@/lib/vex"
 
 // Minimum Alert fields required by the detail sheet
 export type SheetAlert = {
@@ -79,18 +79,6 @@ export type SheetAlert = {
   dueDate: Date | null
   resolvedAt: Date | null
   asset: { id: string; name: string; hostname: string }
-}
-
-export const VEX_JUSTIFICATION_LABELS: Record<string, string> = {
-  code_not_present:                              "Vulnerable code not present in this build",
-  code_not_reachable:                            "Code exists but not reachable",
-  requires_configuration:                        "Requires specific configuration to exploit",
-  requires_dependency:                           "Requires another vulnerable component",
-  requires_environment:                          "Requires specific environment to exploit",
-  protected_by_compiler:                         "Protected by compiler (stack canary, ASLR…)",
-  protected_at_runtime:                          "Protected at runtime (WAF, sandbox…)",
-  protected_at_perimeter:                        "Protected at network perimeter",
-  protected_by_mitigating_control:               "Mitigating control in place",
 }
 
 type AlertTag = { id: string; name: string; color: string | null; description: string | null; isDefault?: boolean }

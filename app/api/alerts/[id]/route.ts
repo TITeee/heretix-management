@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
-import { isIgnoreReason, IGNORE_REASONS, REASON_REQUIRES_JUSTIFICATION } from "@/lib/vex"
+import { isIgnoreReason, isVexJustification, IGNORE_REASONS, REASON_REQUIRES_JUSTIFICATION, VEX_JUSTIFICATION_LABELS } from "@/lib/vex"
 import { ALERT_STATUSES, isAlertStatus } from "@/lib/alerts/status"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
@@ -31,6 +31,13 @@ export const PATCH = withApiErrorHandling("alerts.update", async (
   const { status, notes, vexJustification, ignoreReason } = body
   if (status !== undefined && !isAlertStatus(status)) {
     return NextResponse.json({ error: `status must be one of ${ALERT_STATUSES.join(", ")}` }, { status: 400 })
+  }
+  // Empty clears either field.
+  if (ignoreReason && !isIgnoreReason(ignoreReason)) {
+    return NextResponse.json({ error: `ignoreReason must be one of ${Object.keys(IGNORE_REASONS).join(", ")}` }, { status: 400 })
+  }
+  if (vexJustification && !isVexJustification(vexJustification)) {
+    return NextResponse.json({ error: `vexJustification must be one of ${Object.keys(VEX_JUSTIFICATION_LABELS).join(", ")}` }, { status: 400 })
   }
   // Why the alert is set aside, recorded on the event of the change as the Remediation tab's
   // bulk accept records its memo, so the timeline and the reports show it.

@@ -36,7 +36,7 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 |---|---|---|
 | GET | `/api/alerts` | List alerts |
 | GET | `/api/alerts/[id]` | The alert |
-| PATCH | `/api/alerts/[id]` | Update status (`open`, `in_progress`, `resolved` or `ignored`; anything else gets 400), ignore reason, VEX justification, or memo |
+| PATCH | `/api/alerts/[id]` | Update status (`open`, `in_progress`, `resolved` or `ignored`; anything else gets 400), ignore reason, VEX justification (each one of its known values, or empty to clear it; anything else gets 400), or memo |
 | POST | `/api/alerts/refresh` | Refresh metadata (CVSS, severity, EPSS, KEV) of every open and in-progress alert |
 | GET | `/api/alerts/events` | Events across all alerts (the Activity page) |
 | GET | `/api/alerts/[id]/events` | One alert's events (its Timeline) |

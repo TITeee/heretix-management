@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { parsePURL } from "@/lib/purl"
+import { isVexJustification } from "@/lib/vex"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
 
 type VexVersionEntry = {
@@ -69,10 +70,10 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
 
       const newVexJustification = state === "not_affected" ? justification : null
 
-      // not_affected without a justification cannot be represented, and would be
+      // not_affected without one of the CycloneDX justifications cannot be represented, and would be
       // rejected by our own PATCH validation; treat it as unusable rather than
       // storing an ignore decision that the exporter would then drop.
-      if (state === "not_affected" && !justification) { skipped++; continue }
+      if (state === "not_affected" && !isVexJustification(justification)) { skipped++; continue }
 
       for (const affect of vuln.affects ?? []) {
         if (!affect.ref) { skipped++; continue }
