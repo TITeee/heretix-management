@@ -3,8 +3,9 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
-import { buildPURL, parsePURL } from "@/lib/purl"
+import { buildPURL } from "@/lib/purl"
 import { isVexJustification } from "@/lib/vex"
+import { versionWithEpoch, vexRefResolver } from "@/lib/vex-refs"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
 
 type VexVersionEntry = {
@@ -43,6 +44,8 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
   const vulnerabilities: VexEntry[] = body.vulnerabilities ?? []
   const source: string = body.serialNumber ?? "imported"
   const userName = session.user?.name ?? session.user?.email ?? "Unknown"
+
+  const resolveRef = vexRefResolver(body)
 
   let applied = 0, skipped = 0, notFound = 0, unsupportedRange = 0
 
@@ -83,7 +86,7 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
       for (const affect of vuln.affects ?? []) {
         if (!affect.ref) { skipped++; continue }
 
-        const parsed = parsePURL(affect.ref)
+        const parsed = resolveRef(affect.ref)
         if (!parsed) { skipped++; continue }
 
         // The affected versions live either inline in the PURL or, as vendor
@@ -96,7 +99,7 @@ export const POST = withApiErrorHandling("vex.import", async (req: NextRequest) 
           for (const v of affect.versions) {
             // status defaults to "affected" when omitted
             if (v.status && v.status !== "affected") { skipped++; continue }
-            if (v.version) { versions.push(v.version); continue }
+            if (v.version) { versions.push(versionWithEpoch(v.version, parsed)); continue }
             if (v.range) { unsupportedRange++; continue }
             skipped++
           }

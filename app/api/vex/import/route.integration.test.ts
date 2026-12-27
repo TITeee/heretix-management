@@ -207,6 +207,28 @@ describe("POST /api/vex/import", () => {
     expect(updated.resolvedAt !== null).toBe(status === "resolved")
   })
 
+  it("applies a statement that names its component by id, epoch and all", async () => {
+    const { asset, alert } = await createAssetWithAlert({ packageName: "openssl-libs", packageVersion: "1:3.0.7-24.el9", ecosystem: "Rocky Linux:9" })
+    const res = await POST(importRequest(asset.id, {
+      bomFormat: "CycloneDX",
+      components: [{ "bom-ref": "2f1c", type: "library", name: "openssl-libs", version: "1:3.0.7-24.el9", purl: "pkg:rpm/rocky/openssl-libs@3.0.7-24.el9?arch=x86_64&distro=rocky-9.3&epoch=1" }],
+      vulnerabilities: [{ id: "CVE-2026-1111", affects: [{ ref: "2f1c" }, { ref: "unknown" }], analysis: { state: "false_positive" } }],
+    }))
+    expect(await res.json()).toEqual({ applied: 1, skipped: 1, notFound: 0, unsupportedRange: 0 })
+    expect((await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).status).toBe("ignored")
+  })
+
+  it("adds the epoch its PURL gives to a version listed without it", async () => {
+    const { asset } = await createAssetWithAlert({ packageName: "openssl-libs", packageVersion: "1:3.5.9-1.el9_9", ecosystem: "AlmaLinux:9" })
+    const purl = "pkg:rpm/alma/openssl-libs@3.5.9-1.el9_9?arch=x86_64&distro=alma-9.9&epoch=1"
+    const res = await POST(importRequest(asset.id, {
+      bomFormat: "CycloneDX",
+      components: [{ "bom-ref": purl, type: "library", name: "openssl-libs", version: "1:3.5.9-1.el9_9", purl }],
+      vulnerabilities: [{ id: "CVE-2026-1111", affects: [{ ref: purl, versions: [{ version: "3.5.9-1.el9_9", status: "affected" }] }], analysis: { state: "false_positive" } }],
+    }))
+    expect(await res.json()).toEqual({ applied: 1, skipped: 0, notFound: 0, unsupportedRange: 0 })
+  })
+
   describe("a pkg:generic statement", () => {
     const fortios = { packageName: "FortiOS", packageVersion: "7.4.3", ecosystem: "advisory" }
     const generic = (ref: string, versions?: object[]) => ({
