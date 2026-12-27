@@ -3,8 +3,8 @@
  *
  * It is safe to run as it comes: by default it only shows what would change (MODE=check), it
  * stops on another host than the plan's, and it never restarts or reboots anything, only says
- * what to restart. MODE=apply updates and then checks the versions where the package manager can
- * tell (dpkg), exiting 1 when one did not reach its fix. The rest of the plan (dependencies,
+ * what to restart. MODE=apply updates and then checks the versions (a kernel's only after the
+ * reboot, by hand), exiting 1 when one did not reach its fix. The rest of the plan (dependencies,
  * products, no-fix findings) needs a person, so it is listed, not scripted: see the Markdown.
  *
  * POSIX sh, not bash, for Alpine. Names and versions are single-quoted and were checked by

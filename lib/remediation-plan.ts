@@ -104,6 +104,14 @@ export type OsUpdateItem = ItemBase & {
   upgradeTo: RemediationAction["upgradeTo"]
   /** The source version each binary must reach, for a dpkg check after the update (Debian, Ubuntu). */
   debSourceFix: string | null
+  /**
+   * The version each package with a finding must reach, for an rpm or apk check after the update.
+   * Per package, not one for the source as on Debian: binaries of one source can carry versions of
+   * their own (nspr 4.39.0 is built from nss 3.124.0). Empty for a kernel.
+   */
+  packageFixes: { name: string; version: string }[]
+  /** Packages with a finding whose fixed version is not one rpm or apk can be asked to compare. */
+  uncheckedPackages: string[]
   restart: { known: boolean; services: string[] }
   /** A kernel is updated: the fix runs only after a reboot. */
   reboot: boolean
@@ -257,6 +265,28 @@ function upgradeChecks(group: RemediationAction, alerts: PlanAlert[], flavor: Ve
   return checks
 }
 
+// The whole version of a package, release included, which the check after the update takes apart.
+const FULL_VERSION = { dnf: /^(\d+:)?[^:-]+-[^:-]+$/, apk: /^[^:-]+-r\d+$/ }
+
+/** The highest fixed version of each package's findings, and the packages it cannot be checked for. */
+function packageFixVersions(alerts: PlanAlert[], manager: "dnf" | "apk"): Pick<OsUpdateItem, "packageFixes" | "uncheckedPackages"> {
+  const fixes = new Map<string, string>()
+  const unchecked = new Set<string>()
+  for (const a of alerts) {
+    if (!isSafeToken(a.packageName)) continue
+    if (!a.fixedVersion || !isSafeToken(a.fixedVersion) || !FULL_VERSION[manager].test(a.fixedVersion)) {
+      unchecked.add(a.packageName)
+      continue
+    }
+    const known = fixes.get(a.packageName)
+    if (!known || compareVersions(a.fixedVersion, known, versionFlavor(a.ecosystem)) > 0) fixes.set(a.packageName, a.fixedVersion)
+  }
+  return {
+    packageFixes: [...fixes].map(([name, version]) => ({ name, version })).sort((a, b) => a.name.localeCompare(b.name)),
+    uncheckedPackages: [...unchecked].sort(),
+  }
+}
+
 function osUpdateItem(group: RemediationAction, alerts: PlanAlert[], packages: PlanPackage[], asset: PlanAsset): OsUpdateItem {
   const ecosystem = alerts[0]?.ecosystem ?? ""
   const manager = packageManagerOf(ecosystem)
@@ -311,11 +341,14 @@ function osUpdateItem(group: RemediationAction, alerts: PlanAlert[], packages: P
   const debSourceFix = manager === "apt" && !reboot && group.upgradeTo.length > 0 && group.upgradeTo.every((u) => isSafeToken(u.version))
     ? group.upgradeTo.map((u) => u.version).reduce((a, b) => (compareVersions(a, b, "deb") >= 0 ? a : b))
     : null
+  const { packageFixes, uncheckedPackages } = manager && manager !== "apt" && !reboot
+    ? packageFixVersions(alerts, manager)
+    : { packageFixes: [], uncheckedPackages: [] }
 
   return {
     kind: "os_update", key: group.key, section: "actions", title: TITLES.os_update(group.target),
     alerts: alerts.map(alertLine), checks, image, manager, sourcePackage: group.target,
-    binaries, unsafeBinaries, upgradeTo: group.upgradeTo, debSourceFix, restart: { known, services }, reboot, updatePackages,
+    binaries, unsafeBinaries, upgradeTo: group.upgradeTo, debSourceFix, packageFixes, uncheckedPackages, restart: { known, services }, reboot, updatePackages,
   }
 }
 

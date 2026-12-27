@@ -254,6 +254,56 @@ describe("renderPlanScript", () => {
   })
 })
 
+describe("the check after an rpm or apk update", () => {
+  const el9 = { ecosystem: "AlmaLinux:9", sourcePackage: "nss" }
+  const nss = [
+    alert({ ...el9, packageName: "nss", packageVersion: "3.124.0-5.el9_6", fixedVersion: "0:3.124.0-8.el9_8" }),
+    alert({ ...el9, packageName: "nss", packageVersion: "3.124.0-5.el9_6", fixedVersion: "3.124.0-10.el9_8" }),
+    alert({ ...el9, packageName: "nspr", packageVersion: "4.39.0-5.el9_6", fixedVersion: "0:4.39.0-8.el9_8" }),
+  ]
+  const nssPackages = [
+    pkg({ ...el9, name: "nss", version: "3.124.0-5.el9_6" }),
+    pkg({ ...el9, name: "nspr", version: "4.39.0-5.el9_6" }),
+    pkg({ ...el9, name: "nss-util", version: "3.124.0-5.el9_6" }),
+  ]
+
+  it("holds each package to the highest fix of its own findings, not to one for the source", () => {
+    const d = doc(nss, nssPackages)
+    const item = d.items[0] as OsUpdateItem
+    expect(item.packageFixes).toEqual([
+      { name: "nspr", version: "0:4.39.0-8.el9_8" },
+      { name: "nss", version: "3.124.0-10.el9_8" },
+    ])
+    // The epoch rpm reports for a package without one.
+    const loop = "for t in 'nspr=0:4.39.0-8.el9_8' 'nss=0:3.124.0-10.el9_8'; do"
+    expect(renderPlanScript(d)).toContain(loop)
+    expect(renderPlanMarkdown(d)).toContain(loop)
+  })
+
+  it("says which packages have a fixed version it cannot compare", () => {
+    const d = doc([...nss, alert({ ...el9, packageName: "nss-util", packageVersion: "3.124.0-5.el9_6", fixedVersion: "3.125" })], nssPackages)
+    expect((d.items[0] as OsUpdateItem).packageFixes.map((f) => f.name)).toEqual(["nspr", "nss"])
+    expect(renderPlanScript(d)).toContain("echo 'not checked, the next scan tells: nss-util'")
+  })
+
+  it("compares an Alpine package with apk", () => {
+    const alpine = { ecosystem: "Alpine:v3.21", sourcePackage: "busybox", packageName: "busybox", packageVersion: "1.37.0-r14" }
+    const d = doc([alert({ ...alpine, fixedVersion: "1.37.0-r9" }), alert({ ...alpine, fixedVersion: "1.37.0-r15" })],
+      [pkg({ ecosystem: "Alpine:v3.21", name: "busybox", sourcePackage: "busybox", version: "1.37.0-r14" })])
+    expect((d.items[0] as OsUpdateItem).packageFixes).toEqual([{ name: "busybox", version: "1.37.0-r15" }])
+    expect(renderPlanScript(d)).toContain('apk version -t "$v" "$fix"')
+  })
+
+  it("does not judge a kernel, whose fix runs only after the reboot", () => {
+    const kernel = { ecosystem: "AlmaLinux:9", sourcePackage: "kernel" }
+    const d = doc([alert({ ...kernel, packageName: "kernel-core", packageVersion: "5.14.0-1.el9", fixedVersion: "5.14.0-2.el9" })],
+      [pkg({ ...kernel, name: "kernel-core", version: "5.14.0-1.el9" })])
+    expect((d.items[0] as OsUpdateItem).packageFixes).toEqual([])
+    expect(renderPlanScript(d)).not.toContain("NOT FIXED")
+    expect(renderPlanScript(d)).toContain("uname -r")
+  })
+})
+
 describe("isSafeToken", () => {
   it("takes package names and versions of dpkg, rpm and apk, and nothing a shell reads", () => {
     for (const ok of ["libssl3", "openssl-libs", "1:3.0.7-24.el9", "3.0.11-1~deb12u2", "g++", "libstdc++6", "python3.11"]) expect(isSafeToken(ok), ok).toBe(true)
