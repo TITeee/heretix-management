@@ -23,6 +23,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   assets_rescanned: "Assets Rescanned",
   alerts_status_changed: "Alerts Status Changed",
   alerts_accepted: "Alerts Accepted",
+  vex_imported: "VEX Imported",
   alerts_exported: "Alerts Exported",
   remediation_plan_exported: "Remediation Plan Exported",
   remediation_plan_fetched: "Remediation Plan Fetched",

@@ -622,10 +622,17 @@ function AlertTimelineTab({ alertId, open, refreshKey }: { alertId: string; open
                   )}
                 </div>
               )}
-              {event.type === "vex_imported" && !!event.data?.justification && (
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {VEX_JUSTIFICATION_LABELS[String(event.data.justification)] ?? String(event.data.justification)}
-                </p>
+              {event.type === "vex_imported" && (!!event.data?.userName || !!event.data?.justification) && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                  {!!event.data?.userName && (
+                    <UserBadge name={String(event.data.userName)} />
+                  )}
+                  {!!event.data?.justification && (
+                    <p className="text-xs text-muted-foreground">
+                      {VEX_JUSTIFICATION_LABELS[String(event.data.justification)] ?? String(event.data.justification)}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </div>

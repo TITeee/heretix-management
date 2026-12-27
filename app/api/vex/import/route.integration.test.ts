@@ -93,6 +93,37 @@ describe("POST /api/vex/import", () => {
     expect(events[0].type).toBe("vex_imported")
   })
 
+  const statement = (analysis: object, id = "CVE-2026-1111") => ({ id, affects: [{ ref: "pkg:npm/lodash@4.17.20" }], analysis })
+
+  it("records who imported the document, in the audit log and on the timeline", async () => {
+    const { asset, alert } = await createAssetWithAlert()
+    const document = {
+      bomFormat: "CycloneDX", serialNumber: "urn:uuid:test",
+      vulnerabilities: [statement({ state: "false_positive" }), statement({ state: "false_positive" }, "CVE-2026-9999")],
+    }
+    await POST(importRequest(asset.id, document))
+
+    const logs = await prisma.auditLog.findMany()
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({
+      userId: "u1", userEmail: "test@example.com", action: "vex_imported", target: "host-1",
+      detail: "Document urn:uuid:test: 1 applied, 0 skipped, 1 not found, 0 with an unsupported version range",
+    })
+    const event = await prisma.alertEvent.findFirstOrThrow({ where: { alertId: alert.id } })
+    expect(event.data).toMatchObject({ userName: "Test" })
+
+    // Imported again: nothing changes, so nothing is recorded.
+    await POST(importRequest(asset.id, document))
+    expect(await prisma.auditLog.count()).toBe(1)
+  })
+
+  it("records what was applied before a broken entry stopped the import", async () => {
+    const { asset } = await createAssetWithAlert()
+    const res = await POST(importRequest(asset.id, { bomFormat: "CycloneDX", vulnerabilities: [statement({ state: "false_positive" }), null] }))
+    expect(res.status).toBe(500)
+    expect(await prisma.auditLog.count({ where: { action: "vex_imported" } })).toBe(1)
+  })
+
   it("matches an OS package whose purl carries a point-release distro qualifier and an encoded version", async () => {
     // Shape of a Trivy-generated VEX/SBOM ref. Alerts store the OSV ecosystem
     // heretix-api matched on ("Rocky Linux:9"), so the qualifier has to be
