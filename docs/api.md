@@ -2,7 +2,7 @@
 
 The console's own routes under `/api`. All of them need a signed-in session, except the two that also accept an access token (marked below). heretix-api's search API is a separate service: see [heretix-api's docs](https://github.com/TITeee/heretix-api/blob/main/docs/api.md).
 
-- **Session**: the console's sign-in cookie. Requests without one are redirected to `/login`. Endpoints marked *admin* also need the Admin role.
+- **Session**: the console's sign-in cookie. Requests without one get a 401 with `{"error": ...}`; opened as a link in a browser, they are redirected to `/login`. Endpoints marked *admin* also need the Admin role.
 - **Access token**: `Authorization: Bearer <token>`, created in **Settings → Access Tokens** with the `import`, `scan` and/or `remediate` scope ([importing-assets.md](importing-assets.md#uploading-from-ci)).
 - **Errors** are JSON `{ "error": "..." }`. A missing record is `404`, a unique-constraint conflict (e.g. a hostname already in use) `409`.
 

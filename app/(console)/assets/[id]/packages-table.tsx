@@ -28,6 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DOMAIN_CONTROLLER_FEATURE, isWindowsServerOs, rolesNotInstalled, WINDOWS_FEATURE_ROLES } from "@/lib/windows-roles"
 import { cutExplanation, cutLabel } from "@/lib/findings-cut"
 import { sourcePackageToShow } from "@/lib/remediation"
+import { sendChange } from "@/lib/api-client"
 import { DISTRO_DATA_OPTIONS, distroDataKey, type DistroData, type DistroDataCounts, type FixSourceCounts } from "@/lib/fix-source"
 import { useAlertView } from "@/components/assets/alert-view"
 import { countUnitNote } from "@/lib/count-unit"
@@ -345,20 +346,20 @@ function DeleteButton({ assetId, pkg }: { assetId: string; pkg: PackageRow }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function handleDelete() {
     setLoading(true)
-    try {
-      await fetch(`/api/assets/${assetId}/packages/${pkg.id}`, { method: "DELETE" })
-      setOpen(false)
-      router.refresh()
-    } finally {
-      setLoading(false)
-    }
+    const failed = await sendChange(`/api/assets/${assetId}/packages/${pkg.id}`, "DELETE")
+    setLoading(false)
+    setError(failed)
+    if (failed) return
+    setOpen(false)
+    router.refresh()
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); setError(null) }}>
       <Button
         variant="ghost"
         size="sm"
@@ -373,6 +374,7 @@ function DeleteButton({ assetId, pkg }: { assetId: string; pkg: PackageRow }) {
             Are you sure you want to delete <strong>{pkg.name} {pkg.version}</strong>?
           </DialogDescription>
         </DialogHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
           <Button variant="destructive" onClick={handleDelete} disabled={loading}>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Copy, Check, Ban, Trash2 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { sendChange } from "@/lib/api-client"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -60,6 +61,8 @@ export function ApiTokensTab() {
   const [revoking, setRevoking] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ApiToken | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // Of the revoke and the delete dialog; only one is open at a time.
+  const [dialogError, setDialogError] = useState<string | null>(null)
 
   const applyList = useCallback(async (res: Response) => {
     if (res.status === 403) { setForbidden(true); return }
@@ -96,25 +99,23 @@ export function ApiTokensTab() {
   async function confirmRevoke() {
     if (!revokeTarget) return
     setRevoking(true)
-    try {
-      await fetch(`/api/settings/api-tokens/${revokeTarget.id}/revoke`, { method: "POST" })
-      setRevokeTarget(null)
-      await load()
-    } finally {
-      setRevoking(false)
-    }
+    const failed = await sendChange(`/api/settings/api-tokens/${revokeTarget.id}/revoke`, "POST")
+    setRevoking(false)
+    setDialogError(failed)
+    if (failed) return
+    setRevokeTarget(null)
+    await load()
   }
 
   async function confirmDelete() {
     if (!deleteTarget) return
     setDeleting(true)
-    try {
-      await fetch(`/api/settings/api-tokens/${deleteTarget.id}`, { method: "DELETE" })
-      setDeleteTarget(null)
-      await load()
-    } finally {
-      setDeleting(false)
-    }
+    const failed = await sendChange(`/api/settings/api-tokens/${deleteTarget.id}`, "DELETE")
+    setDeleting(false)
+    setDialogError(failed)
+    if (failed) return
+    setDeleteTarget(null)
+    await load()
   }
 
   async function handleCopy() {
@@ -271,7 +272,7 @@ export function ApiTokensTab() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!revokeTarget} onOpenChange={(open) => { if (!open) setRevokeTarget(null) }}>
+      <Dialog open={!!revokeTarget} onOpenChange={(open) => { if (!open) { setRevokeTarget(null); setDialogError(null) } }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Revoke Access Token</DialogTitle>
@@ -280,6 +281,7 @@ export function ApiTokensTab() {
               This cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          {dialogError && <p className="text-sm text-destructive">{dialogError}</p>}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
             <Button variant="destructive" onClick={confirmRevoke} disabled={revoking}>
@@ -289,7 +291,7 @@ export function ApiTokensTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) { setDeleteTarget(null); setDialogError(null) } }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Delete Access Token</DialogTitle>
@@ -298,6 +300,7 @@ export function ApiTokensTab() {
               Its creation and revocation stay in the audit log.
             </DialogDescription>
           </DialogHeader>
+          {dialogError && <p className="text-sm text-destructive">{dialogError}</p>}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
             <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>

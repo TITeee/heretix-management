@@ -9,6 +9,8 @@ import { TagBadge } from "@/components/tags/tag-badge"
 import { Button } from "@/components/ui/button"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { cn } from "@/lib/utils"
+import { sendAlertStatus, statusFailureText } from "@/lib/api-client"
+import { toastError } from "@/lib/toast-error"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip"
 import { STATUS_LABELS, getAlertSeverityTier } from "@/lib/severity"
@@ -53,16 +55,14 @@ function StatusSelect({ alertIds, currentStatus, onStatusChange }: {
   async function onChange(value: string | null) {
     if (!value) return
     setStatus(value)
-    for (const id of alertIds) onStatusChange?.(id, value)
     setLoading(true)
-    await Promise.all(alertIds.map(id =>
-      fetch(`/api/alerts/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: value }),
-      })
-    ))
+    const { changed, error } = await sendAlertStatus(alertIds, value)
     setLoading(false)
+    if (error) {
+      setStatus(currentStatus)
+      toastError(statusFailureText(alertIds.length, changed.length, error))
+    }
+    for (const id of changed) onStatusChange?.(id, value)
     router.refresh()
   }
 
@@ -648,18 +648,11 @@ export function AlertsTable({ data: initialData, initialPackageName, initialAsse
   async function handleBulkStatusChange() {
     if (!bulkStatus || selectedAlerts.length === 0) return
     setBulkLoading(true)
-    await Promise.all(
-      selectedAlerts.map(alert =>
-        fetch(`/api/alerts/${alert.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: bulkStatus }),
-        })
-      )
-    )
-    const ids = new Set(selectedAlerts.map(a => a.id))
+    const { changed, error } = await sendAlertStatus(selectedAlerts.map(a => a.id), bulkStatus)
+    if (error) toastError(statusFailureText(selectedAlerts.length, changed.length, error))
+    const ids = new Set(changed)
     setData(prev => prev.map(a => ids.has(a.id) ? { ...a, status: bulkStatus } : a))
-    setBulkStatus("")
+    if (!error) setBulkStatus("")
     setBulkLoading(false)
     router.refresh()
   }

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { Plus, Pencil, Trash2 } from "lucide-react"
 import { PASSWORD_MIN_LENGTH } from "@/lib/password"
+import { sendChange } from "@/lib/api-client"
 
 type User = {
   id: string
@@ -41,6 +42,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
   const [error, setError] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   async function loadUsers() {
     const res = await fetch("/api/users")
@@ -101,14 +103,17 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
   }
 
   function handleDelete(user: User) {
+    setDeleteError(null)
     setDeleteTarget(user)
   }
 
   async function confirmDelete() {
     if (!deleteTarget) return
     setDeleting(true)
-    await fetch(`/api/users/${deleteTarget.id}`, { method: "DELETE" })
+    const failed = await sendChange(`/api/users/${deleteTarget.id}`, "DELETE")
     setDeleting(false)
+    setDeleteError(failed)
+    if (failed) return
     setDeleteTarget(null)
     loadUsers()
   }
@@ -254,6 +259,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
               Are you sure you want to delete <span className="font-medium">{deleteTarget?.email}</span>? This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
             <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>

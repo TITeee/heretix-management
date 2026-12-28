@@ -18,6 +18,8 @@ import { emptySeverityCounts, type SeverityCounts } from "@/lib/severity"
 import { AddItemsPopover, type AddItemsSource } from "./add-items-popover"
 import { CountUnitToggle } from "@/components/count-unit/count-unit-toggle"
 import { countUnitNote, type CountUnit } from "@/lib/count-unit"
+import { sendChange } from "@/lib/api-client"
+import { toastError } from "@/lib/toast-error"
 
 type AssetItem = {
   id: string
@@ -138,23 +140,17 @@ export function TagDetailClient({ id, initialUnit }: { id: string; initialUnit: 
 
   async function removeAsset(assetId: string) {
     setRemovingAsset(assetId)
-    await fetch(`/api/tags/${id}/assets`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "remove", assetId }),
-    })
+    const error = await sendChange(`/api/tags/${id}/assets`, "POST", { action: "remove", assetId })
     setRemovingAsset(null)
+    if (error) toastError(`Asset not removed: ${error}`)
     load()
   }
 
   async function removePackage(packageName: string) {
     setRemovingPkg(packageName)
-    await fetch(`/api/tags/${id}/packages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "remove", packageName }),
-    })
+    const error = await sendChange(`/api/tags/${id}/packages`, "POST", { action: "remove", packageName })
     setRemovingPkg(null)
+    if (error) toastError(`Package not removed: ${error}`)
     load()
   }
 

@@ -33,7 +33,7 @@ heretix-management/
 
 ## Request flow
 
-`proxy.ts` redirects any request without a session to `/login`, `/api/*` included. The only exception is a `Bearer` request to the two token routes (`POST /api/assets`, `POST /api/assets/[id]/scan`), which authenticate the token themselves (`lib/api-auth.ts`).
+`proxy.ts` redirects a page request without a session to `/login`. A request to `/api/*` gets a 401 instead, except a link that was clicked (an export), which leads to `/login` too: a script that follows the redirect would read the login page's 200 as success. The only exception is a `Bearer` request to the two token routes (`POST /api/assets`, `POST /api/assets/[id]/scan`), which authenticate the token themselves (`lib/api-auth.ts`).
 
 Route handlers are thin: they check the session, parse the request, and call into `lib/`. Each is wrapped in `withApiErrorHandling` (`lib/api-handler.ts`), which turns Prisma's "not found" and "unique constraint" errors into `404` / `409` and anything else into a JSON `500`.
 

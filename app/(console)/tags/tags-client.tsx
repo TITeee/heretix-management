@@ -14,6 +14,7 @@ import {
 import { Pencil, Trash2, Plus } from "lucide-react"
 import { TagKindIcon } from "@/components/tags/tag-badge"
 import { SEVERITY_COLORS } from "@/lib/severity"
+import { sendChange } from "@/lib/api-client"
 
 type Tag = {
   id: string
@@ -129,22 +130,27 @@ function TagFormDialog({
 function DeleteTagDialog({ tag, onDeleted }: { tag: Tag; onDeleted: () => void }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function handleDelete() {
     setLoading(true)
-    await fetch(`/api/tags/${tag.id}`, { method: "DELETE" })
+    const failed = await sendChange(`/api/tags/${tag.id}`, "DELETE")
+    setLoading(false)
+    setError(failed)
+    if (failed) return
     setOpen(false)
     onDeleted()
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); setError(null) }}>
       <Button variant="ghost" size="icon-sm" onClick={e => { e.stopPropagation(); setOpen(true) }}>
         <Trash2 className="h-4 w-4" />
       </Button>
       <DialogContent showCloseButton={false}>
         <DialogHeader><DialogTitle>Delete Tag</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">Are you sure you want to delete <strong>{tag.name}</strong>?</p>
+        {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
           <Button variant="destructive" onClick={handleDelete} disabled={loading}>

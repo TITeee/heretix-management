@@ -28,6 +28,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { cn } from "@/lib/utils"
+import { sendChange } from "@/lib/api-client"
+import { toastError } from "@/lib/toast-error"
 import { getSlaStatus, formatDaysUntilDue } from "@/lib/sla"
 import { INTERNET_FACING_TAG } from "@/lib/default-tags"
 import { BodTimelineDetail, type BodTimelineAlert } from "@/components/alerts/bod-timeline"
@@ -866,6 +868,11 @@ export function AlertDetailSheet({
   // keyed by package name, so siblings can differ from the alert's own.
   const [fetchedMemberTags, setFetchedMemberTags] = useState<{ alertId: string; byId: Record<string, AlertTag[]> } | null>(null)
 
+  // The alert on screen when a request comes back: another may have been opened meanwhile,
+  // and the answer is not about that one.
+  const shownAlertId = useRef(alert?.id)
+  useEffect(() => { shownAlertId.current = alert?.id }, [alert?.id])
+
   useEffect(() => {
     if (alert) {
       setStatus(alert.status)
@@ -1002,6 +1009,8 @@ export function AlertDetailSheet({
 
   async function onStatusChange(value: string | null) {
     if (!alert || !value) return
+    const alertId = alert.id
+    const before = { status, pendingIgnore }
     setStatus(value)
 
     // Hold the change until a reason is recorded: an ignore without one drops
@@ -1012,19 +1021,24 @@ export function AlertDetailSheet({
     }
 
     setPendingIgnore(false)
+    setSavingStatus(true)
+    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", { status: value })
+    setSavingStatus(false)
+    if (error) {
+      toastError(`Status not updated: ${error}`)
+      if (shownAlertId.current === alertId) {
+        setStatus(before.status)
+        setPendingIgnore(before.pendingIgnore)
+      }
+      return
+    }
+    notifyStatusChange(alertId, value)
+    if (shownAlertId.current !== alertId) return
     setIgnoreReason("")
     setSavedIgnoreReason("")
     setIgnoreComment("")
     setSavedComment("")
     setVexJustification("")
-    notifyStatusChange(alert.id, value)
-    setSavingStatus(true)
-    await fetch(`/api/alerts/${alert.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: value }),
-    })
-    setSavingStatus(false)
     setTimelineKey((k) => k + 1)
   }
 
@@ -1036,25 +1050,26 @@ export function AlertDetailSheet({
 
   async function onSaveIgnore() {
     if (!alert || !ignoreComplete || commentUnrecorded) return
+    const alertId = alert.id
     setSavingStatus(true)
-    await fetch(`/api/alerts/${alert.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        status: "ignored",
-        ignoreReason,
-        vexJustification: ignoreReason === "not_affected" ? vexJustification : null,
-        comment: ignoreComment,
-      }),
+    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", {
+      status: "ignored",
+      ignoreReason,
+      vexJustification: ignoreReason === "not_affected" ? vexJustification : null,
+      comment: ignoreComment,
     })
     setSavingStatus(false)
-    setPendingIgnore(false)
-    setSavedIgnoreReason(ignoreReason)
-    // Kept in the box: it is now the comment of the decision that stands.
-    setIgnoreComment(ignoreComment.trim())
-    setSavedComment(ignoreComment.trim())
-    notifyStatusChange(alert.id, "ignored")
-    setTimelineKey((k) => k + 1)
+    // What was entered stays in the form, to be saved again.
+    if (error) { toastError(`Not saved: ${error}`); return }
+    notifyStatusChange(alertId, "ignored")
+    if (shownAlertId.current === alertId) {
+      setPendingIgnore(false)
+      setSavedIgnoreReason(ignoreReason)
+      // Kept in the box: it is now the comment of the decision that stands.
+      setIgnoreComment(ignoreComment.trim())
+      setSavedComment(ignoreComment.trim())
+      setTimelineKey((k) => k + 1)
+    }
     router.refresh()
   }
 
@@ -1064,35 +1079,32 @@ export function AlertDetailSheet({
    */
   async function onApplyVexSuggestion(reason: string, justification: string | null) {
     if (!alert) return
-    setStatus("ignored")
-    setIgnoreReason(reason)
-    setSavedIgnoreReason(reason)
-    // Adopted without a comment: the event records none.
-    setIgnoreComment("")
-    setSavedComment("")
-    setVexJustification(justification ?? "")
-    setPendingIgnore(false)
-    notifyStatusChange(alert.id, "ignored")
+    const alertId = alert.id
     setSavingStatus(true)
-    await fetch(`/api/alerts/${alert.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "ignored", ignoreReason: reason, vexJustification: justification }),
-    })
+    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", { status: "ignored", ignoreReason: reason, vexJustification: justification })
     setSavingStatus(false)
-    setTimelineKey((k) => k + 1)
+    if (error) { toastError(`Not saved: ${error}`); return }
+    notifyStatusChange(alertId, "ignored")
+    if (shownAlertId.current === alertId) {
+      setStatus("ignored")
+      setIgnoreReason(reason)
+      setSavedIgnoreReason(reason)
+      // Adopted without a comment: the event records none.
+      setIgnoreComment("")
+      setSavedComment("")
+      setVexJustification(justification ?? "")
+      setPendingIgnore(false)
+      setTimelineKey((k) => k + 1)
+    }
     router.refresh()
   }
 
   async function onSaveNotes() {
     if (!alert) return
     setSavingNotes(true)
-    await fetch(`/api/alerts/${alert.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notes }),
-    })
+    const error = await sendChange(`/api/alerts/${alert.id}`, "PATCH", { notes })
     setSavingNotes(false)
+    if (error) { toastError(`Notes not saved: ${error}`); return }
     setTimelineKey((k) => k + 1)
     router.refresh()
   }
