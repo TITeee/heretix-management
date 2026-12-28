@@ -31,7 +31,8 @@ export function withApiErrorHandling<Args extends unknown[]>(
           return NextResponse.json({ error: "A record with these values already exists" }, { status: 409 })
         }
       }
-      logger.warn(`${routeName} failed`, { error: err instanceof Error ? err.message : String(err) })
+      // Not one of the conditions above: a bug or a failing database, which the message alone rarely places.
+      logger.error(`${routeName} failed`, err instanceof Error ? { error: err.message, stack: err.stack } : { error: String(err) })
       return NextResponse.json({ error: "Internal server error" }, { status: 500 })
     }
   }
