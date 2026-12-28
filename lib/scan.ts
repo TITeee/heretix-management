@@ -824,7 +824,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "detected",
         alerts: newAlertsList,
-      }).catch(() => {})
+      })
     }
     if (severityChangedList.length > 0) {
       await notifySlackIfNeeded({
@@ -832,7 +832,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "severity_changed",
         alerts: severityChangedList,
-      }).catch(() => {})
+      })
     }
     if (kevAddedList.length > 0) {
       await notifySlackIfNeeded({
@@ -840,7 +840,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "kev_added",
         alerts: kevAddedList,
-      }).catch(() => {})
+      })
     }
 
     if (fixAvailableList.length > 0) {
@@ -849,7 +849,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "fix_available",
         alerts: fixAvailableList,
-      }).catch(() => {})
+      })
     }
 
     if (reopenedList.length > 0) {
@@ -858,7 +858,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "reopened",
         alerts: reopenedList,
-      }).catch(() => {})
+      })
     }
 
     if (heldAlertsList.length > 0 && !previousScan?.heldAlerts) {
@@ -867,7 +867,7 @@ async function scanAssetNow(
         assetTagIds,
         triggerType: "scan_held",
         alerts: heldAlertsList,
-      }).catch(() => {})
+      })
     }
 
     return { newAlerts: newAlertCount, resolvedAlerts: resolvedCount, heldAlerts: heldCount, cutPackages: cutFindings.size }

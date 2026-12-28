@@ -9,7 +9,7 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-import { buildScanFailureMessage, notifySlackIfNeeded, type AlertSummary } from "./slack"
+import { buildScanFailureMessage, notifySlackIfNeeded, notifySlackScanNotRun, testSlackWebhook, type AlertSummary } from "./slack"
 
 const fetchMock = vi.fn()
 
@@ -179,5 +179,56 @@ describe("names in a Slack message", () => {
     const failed = buildScanFailureMessage(1, [{ assetName: bad, error: "<!here> down" }])
     expect(failed).not.toMatch(/[<>]/)
     expect(failed).toContain("&lt;!here&gt; down")
+  })
+})
+
+describe("a message Slack did not take", () => {
+  const logged = vi.spyOn(console, "log").mockImplementation(() => {})
+  beforeEach(() => { logged.mockClear(); vi.useFakeTimers() })
+  afterEach(() => vi.useRealTimers())
+  const notify = () => notifySlackIfNeeded({ assetName: "web-01", assetTagIds: [], triggerType: "detected", alerts: [alert()] })
+  const answer = (status: number, headers: Record<string, string> = {}) => new Response("no_service", { status, headers })
+
+  it("is logged with the asset and the reason, and the caller goes on", async () => {
+    fetchMock.mockResolvedValue(answer(404))
+    await notify()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(logged.mock.calls[0][0])).toMatchObject({
+      level: "warn", msg: "Slack notification not sent", message: "detected", asset: "web-01", alerts: 1, error: "Slack returned 404",
+    })
+  })
+
+  it("is logged without the webhook URL when the request itself fails", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to parse URL from https://hooks.slack.test/x"))
+    await notify()
+    expect(logged.mock.calls[0][0]).toContain("Failed to parse URL from the webhook URL")
+    expect(logged.mock.calls[0][0]).not.toContain("hooks.slack.test")
+  })
+
+  it("is sent again once after the wait a 429 asks for", async () => {
+    fetchMock.mockResolvedValueOnce(answer(429, { "retry-after": "2" })).mockResolvedValueOnce(answer(200))
+    const sent = notify()
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
+    await sent
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(logged).not.toHaveBeenCalled()
+  })
+
+  it("is given up after the second 429, and waited for 30 s at most", async () => {
+    fetchMock.mockImplementation(async () => answer(429, { "retry-after": "3600" }))
+    const sent = notify()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await sent
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(logged.mock.calls[0][0]).toContain("Slack returned 429")
+  })
+
+  it("is an error for the system messages, whose caller logs it, and for the test button at once", async () => {
+    fetchMock.mockImplementation(async () => answer(404))
+    await expect(notifySlackScanNotRun("x")).rejects.toThrow("Slack returned 404")
+    fetchMock.mockImplementation(async () => answer(429))
+    await expect(testSlackWebhook("https://hooks.slack.test/x")).rejects.toThrow("Slack returned 429")
   })
 })

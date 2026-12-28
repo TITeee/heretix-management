@@ -164,7 +164,7 @@ export async function refreshMetadata(): Promise<{ updated: number; failed: numb
       assetTagIds: asset.assetTags.map((at) => at.tagId),
       triggerType: "severity_changed",
       alerts: slackAlerts,
-    }).catch(() => {})
+    })
   }
 
   for (const [assetId, slackAlerts] of kevAddedMap) {
@@ -175,7 +175,7 @@ export async function refreshMetadata(): Promise<{ updated: number; failed: numb
       assetTagIds: asset.assetTags.map((at) => at.tagId),
       triggerType: "kev_added",
       alerts: slackAlerts,
-    }).catch(() => {})
+    })
   }
 
   await recordRefreshStatus({ total: uniqueIds.length, failed })

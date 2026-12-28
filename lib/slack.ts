@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
-import { fetchNoRedirect } from "@/lib/fetch-no-redirect"
+import { fetchNoRedirect, RedirectRefusedError } from "@/lib/fetch-no-redirect"
+import { logger } from "@/lib/logger"
 import { getAlertSeverityTier } from "@/lib/severity"
 import type { SourceStatus } from "@/lib/heretix-api"
 import { parseCountUnit, type CountUnit } from "@/lib/count-unit"
@@ -80,12 +81,28 @@ function meetsMinSeverity(alert: AlertSummary, min: string): boolean {
   return alertIdx >= SEVERITY_ORDER.indexOf(min.toUpperCase())
 }
 
-export async function notifySlackIfNeeded(params: {
+type AlertNotice = {
   assetName: string
   assetTagIds: string[]
   triggerType: TriggerType
   alerts: AlertSummary[]
-}): Promise<void> {
+}
+
+/** Never throws: a message that cannot be sent is logged, and the scan or refresh it is about goes on. */
+export async function notifySlackIfNeeded(params: AlertNotice): Promise<void> {
+  try {
+    await sendAlertNotice(params)
+  } catch (err) {
+    logSlackFailure(params.triggerType, err, { asset: params.assetName, alerts: params.alerts.length })
+  }
+}
+
+/** The one place a lost message shows: nobody is waiting for it. */
+export function logSlackFailure(message: string, err: unknown, data: object = {}): void {
+  logger.warn("Slack notification not sent", { message, ...data, error: err instanceof Error ? err.message : String(err) })
+}
+
+async function sendAlertNotice(params: AlertNotice): Promise<void> {
   const { assetName, assetTagIds, triggerType, alerts } = params
 
   const settings = await prisma.setting.findMany({
@@ -122,12 +139,7 @@ export async function notifySlackIfNeeded(params: {
     assetName, triggerType, unit === "source" ? groupByFinding(filtered) : filtered, unit, tagRows.map((t) => t.name)
   )
 
-  await fetchNoRedirect(cfg.SLACK_WEBHOOK_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-    signal: AbortSignal.timeout(5_000),
-  })
+  await postToSlack(cfg.SLACK_WEBHOOK_URL, text)
 }
 
 const TIER_EMOJI: Record<string, string> = { CRITICAL: "🔴", HIGH: "🟠", MEDIUM: "🟡", LOW: "🔵", UNKNOWN: "⚪" }
@@ -209,13 +221,8 @@ export function buildMessage(
 }
 
 export async function testSlackWebhook(url: string): Promise<void> {
-  const res = await fetchNoRedirect(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: "✅ heretix-management Slack test successful" }),
-    signal: AbortSignal.timeout(5_000),
-  })
-  if (!res.ok) throw new Error(`Slack returned ${res.status}`)
+  // Someone is waiting for the answer, so a rate limit is told and not waited out.
+  await postToSlack(url, "✅ heretix-management Slack test successful", { retry: false })
 }
 
 export type ScanFailure = { assetName: string; error: string }
@@ -258,13 +265,37 @@ async function slackWebhookUrl(): Promise<string | null> {
   return cfg.SLACK_ENABLED === "true" && cfg.SLACK_WEBHOOK_URL ? cfg.SLACK_WEBHOOK_URL : null
 }
 
-async function postToSlack(url: string, text: string): Promise<void> {
-  await fetchNoRedirect(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-    signal: AbortSignal.timeout(5_000),
-  })
+const RETRY_DEFAULT_SECONDS = 5
+const RETRY_MAX_SECONDS = 30
+
+/**
+ * Sends one message; throws when Slack did not take it. Slack allows about one a second per webhook
+ * and answers the next with 429 and a Retry-After, which a scan of many assets meets: that is
+ * waited for once.
+ */
+async function postToSlack(url: string, text: string, { retry = true } = {}): Promise<void> {
+  const send = async () => {
+    try {
+      return await fetchNoRedirect(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(5_000),
+      })
+    } catch (err) {
+      if (err instanceof RedirectRefusedError) throw err
+      // The webhook URL is a secret, and an error about the URL quotes it.
+      throw new Error((err instanceof Error ? err.message : String(err)).replaceAll(url, "the webhook URL"))
+    }
+  }
+  let res = await send()
+  if (res.status === 429 && retry) {
+    const asked = Number(res.headers.get("retry-after"))
+    const seconds = asked > 0 ? Math.min(asked, RETRY_MAX_SECONDS) : RETRY_DEFAULT_SECONDS
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+    res = await send()
+  }
+  if (!res.ok) throw new Error(`Slack returned ${res.status}`)
 }
 
 export async function notifySlackScanFailures(params: { total: number; failures: ScanFailure[] }): Promise<void> {
@@ -333,12 +364,6 @@ export function buildSourceChangesMessage(
 export async function notifySlackSourceChanges(changes: { failing: SourceStatus[]; recovered: SourceStatus[] }): Promise<boolean> {
   const url = await slackWebhookUrl()
   if (!url) return false
-  const res = await fetchNoRedirect(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: buildSourceChangesMessage(changes) }),
-    signal: AbortSignal.timeout(5_000),
-  })
-  if (!res.ok) throw new Error(`Slack returned ${res.status}`)
+  await postToSlack(url, buildSourceChangesMessage(changes))
   return true
 }

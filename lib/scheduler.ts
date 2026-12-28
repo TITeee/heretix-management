@@ -6,7 +6,7 @@ import { runScanAll } from "@/lib/scan-all-run"
 import { logger } from "@/lib/logger"
 import { areAutoScansPaused } from "@/lib/scan-pause"
 import { isDemoMode } from "@/lib/demo-mode"
-import { notifySlackRefreshFailed, notifySlackScanFailures, notifySlackScanNotRun } from "@/lib/slack"
+import { logSlackFailure, notifySlackRefreshFailed, notifySlackScanFailures, notifySlackScanNotRun } from "@/lib/slack"
 import { purgeHistory } from "@/lib/retention"
 import { checkSourceStatus } from "@/lib/source-status"
 
@@ -49,14 +49,15 @@ export function startScheduler() {
         // A refresh someone started from the Alerts page is still going: it covers today.
         if (!result) { logger.info("scheduler: a metadata refresh is already running, skipping"); return }
         // A Slack message that cannot be sent is not a failed refresh.
-        return refreshFailed({ ...result, error: null }) ? notifySlackRefreshFailed(result).catch(() => {}) : undefined
+        return refreshFailed({ ...result, error: null }) ? notifySlackRefreshFailed(result).catch((err) => logSlackFailure("refresh failed", err)) : undefined
       })
       .catch((err) => {
         const error = err instanceof Error ? err.message : String(err)
         logger.error("scheduler: refreshMetadata failed", { error })
         recordRefreshStatus({ total: 0, failed: 0, error })
+          .catch((err) => logger.error("scheduler: recordRefreshStatus failed", { error: err instanceof Error ? err.message : String(err) }))
           .then(() => notifySlackRefreshFailed({ total: 0, failed: 0, error }))
-          .catch(() => {})
+          .catch((err) => logSlackFailure("refresh failed", err))
       })
   })
 
@@ -72,11 +73,12 @@ export function startScheduler() {
         // A run started from the Assets page is still going: it covers today.
         if (!run) { logger.info("scheduler: a scan of all assets is already running, skipping"); return }
         return notifySlackScanFailures({ total: run.total, failures: run.failures })
+          .catch((err) => logSlackFailure("scan failures", err))
       })
       .catch((err) => {
         const error = err instanceof Error ? err.message : String(err)
         logger.error("scheduler: scanAllAssets failed", { error })
-        notifySlackScanNotRun(error).catch(() => {})
+        notifySlackScanNotRun(error).catch((err) => logSlackFailure("scan not run", err))
       })
   })
 
