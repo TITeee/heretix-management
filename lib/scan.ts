@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
-import { batchSearch, searchByCPE, type UnknownBuild, type VulnSearchResult } from "@/lib/heretix-api"
+import { batchSearch, searchAllByCPE, type UnknownBuild, type VulnSearchResult } from "@/lib/heretix-api"
 import { isUnsearchableEcosystem, mergeNoData, noDataList } from "@/lib/no-data"
 import { writeInSlices } from "@/lib/in-slices"
 import { scanQueue } from "@/lib/scan-queue"
@@ -26,9 +26,11 @@ const BATCH_SIZE = 1000
 // A package whose result set may have findings missing from the response cannot
 // have its alerts reconciled: an alert absent from a truncated result is not
 // evidence it is fixed. The batch endpoint says when it cut a package (see
-// isCompleteBatchResult); the CPE endpoint does not, so a result at its default
-// limit of 50 counts as cut.
-const CPE_RESULT_CAP = 50
+// isCompleteBatchResult), and searchAllByCPE when it could not read everything.
+//
+// The most findings a package searched by its CPE gets: what the batch endpoint
+// returns for one package.
+const CPE_MAX_RESULTS = 20_000
 
 // Findings are keyed on package name + version + externalId. Ecosystem is left out
 // because heretix-api may report a different one for the same finding between scans.
@@ -626,9 +628,16 @@ async function scanAssetNow(
 
     for (const p of cpePkgs) {
       // A scan runs in the background, so it waits out a 429 instead of failing the asset.
-      const result = await searchByCPE(p.cpe!, { waitOnRateLimit: true })
-      if (result.results.length < CPE_RESULT_CAP) {
+      const result = await searchAllByCPE(p.cpe!, { waitOnRateLimit: true, maxResults: CPE_MAX_RESULTS })
+      if (result.complete) {
         reconcilable.add(packageKey(p.name, p.version))
+      } else if (result.truncated) {
+        cutFindings.set(packageKey(p.name, p.version), {
+          name: p.name,
+          version: p.version,
+          matched: result.total,
+          returned: result.results.length,
+        })
       }
       for (const v of result.results) {
         await record(p.name, p.version, "", "nvd", v, p.sourcePackage)

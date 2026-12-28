@@ -7,7 +7,7 @@ import { scanAllAssets } from "@/lib/scan"
 
 vi.mock("@/lib/heretix-api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/heretix-api")>("@/lib/heretix-api")
-  return { ...actual, batchSearch: vi.fn().mockResolvedValue([]), searchByCPE: vi.fn().mockResolvedValue({ results: [] }) }
+  return { ...actual, batchSearch: vi.fn().mockResolvedValue([]), searchAllByCPE: vi.fn().mockResolvedValue({ results: [], total: 0, truncated: false, complete: true }) }
 })
 vi.mock("@/lib/slack", () => ({ notifySlackIfNeeded: vi.fn().mockResolvedValue(undefined) }))
 

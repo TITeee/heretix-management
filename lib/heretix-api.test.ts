@@ -4,7 +4,7 @@ vi.mock("@/lib/db", () => ({
   prisma: { setting: { findUnique: vi.fn().mockResolvedValue(null) } },
 }))
 
-import { batchSearch, batchTimeoutMs, getVulnerabilityById, listCatalog, searchAllVulnerabilities, searchByCPE, suggestPackages, SEARCH_MAX_RESULTS } from "./heretix-api"
+import { batchSearch, batchTimeoutMs, getVulnerabilityById, listCatalog, searchAllVulnerabilities, searchAllByCPE, suggestPackages, SEARCH_MAX_RESULTS } from "./heretix-api"
 
 function respondWith(body: unknown, ok = true) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok, status: ok ? 200 : 500, json: async () => body }))
@@ -299,7 +299,7 @@ describe("getVulnerabilityById", () => {
   })
 })
 
-describe("searchByCPE", () => {
+describe("searchAllByCPE", () => {
   const rateLimited = (retryAfter: string | null) => ({
     ok: false,
     status: 429,
@@ -307,26 +307,77 @@ describe("searchByCPE", () => {
     text: async () => "",
     json: async () => ({ error: "Too Many Requests" }),
   })
-  const found = { ok: true, status: 200, json: async () => ({ results: [] }) }
+  const found = { ok: true, status: 200, json: async () => ({ results: [], total: 0, truncated: false }) }
 
   afterEach(() => {
     vi.useRealTimers()
   })
 
+  const cpe = "cpe:2.3:o:cisco:ios_xe:17.3.1:*:*:*:*:*:*:*"
+
+  // Serves `total` results in pages; `says` is false for a heretix-api without total and truncated.
+  function serve(total: number, says = true) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const q = new URL(url).searchParams
+      const limit = Number(q.get("limit")), offset = Number(q.get("offset"))
+      const n = Math.max(0, Math.min(limit, total - offset))
+      const results = Array.from({ length: n }, (_, i) => ({ id: `v${offset + i}` }))
+      return { ok: true, status: 200, json: async () => ({ cpe, results, ...(says && { total, truncated: offset + n < total }) }) }
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    return fetchMock
+  }
+
+  it("collects every page and knows it has them all", async () => {
+    const fetchMock = serve(267)
+    const found = await searchAllByCPE(cpe)
+    expect(new Set(found.results.map((r) => r.id)).size).toBe(267)
+    expect(found).toMatchObject({ total: 267, truncated: false, complete: true })
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).searchParams.get("offset"))).toEqual(["0", "100", "200"])
+  })
+
+  it("does not ask again after a last page that is full", async () => {
+    const fetchMock = serve(200)
+    expect(await searchAllByCPE(cpe)).toMatchObject({ complete: true })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops at the maximum and says there were more", async () => {
+    serve(450)
+    const found = await searchAllByCPE(cpe, { maxResults: 300 })
+    expect(found.results).toHaveLength(300)
+    expect(found).toMatchObject({ total: 450, truncated: true, complete: false })
+  })
+
+  it("reads every page of an older heretix-api, but trusts only a single one to be complete", async () => {
+    serve(130, false)
+    const several = await searchAllByCPE(cpe)
+    expect(several.results).toHaveLength(130)
+    expect(several).toMatchObject({ total: null, truncated: false, complete: false })
+
+    serve(40, false)
+    expect(await searchAllByCPE(cpe)).toMatchObject({ truncated: false, complete: true })
+  })
+
+  it("keeps a finding once when an older heretix-api repeats it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ cpe, results: [{ id: "a" }, { id: "a" }, { id: "b" }] }) })))
+    expect((await searchAllByCPE(cpe)).results.map((r) => r.id)).toEqual(["a", "b"])
+  })
+
   it("fails on a 429 for an interactive search, which must not wait", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rateLimited("30")))
-    await expect(searchByCPE("cpe:2.3:a:fortinet:fortios:7.4.3:*:*:*:*:*:*:*")).rejects.toMatchObject({ status: 429 })
+    await expect(searchAllByCPE("cpe:2.3:a:fortinet:fortios:7.4.3:*:*:*:*:*:*:*")).rejects.toMatchObject({ status: 429 })
   })
 
   it("waits out a 429 and asks again for a scan, which runs in the background", async () => {
     vi.useFakeTimers()
     const fetchMock = vi.fn().mockResolvedValueOnce(rateLimited("40")).mockResolvedValueOnce(found)
     vi.stubGlobal("fetch", fetchMock)
-    const result = searchByCPE("cpe:2.3:a:fortinet:fortios:7.4.3:*:*:*:*:*:*:*", { waitOnRateLimit: true })
+    const result = searchAllByCPE("cpe:2.3:a:fortinet:fortios:7.4.3:*:*:*:*:*:*:*", { waitOnRateLimit: true })
     await vi.advanceTimersByTimeAsync(39_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(await result).toEqual({ results: [] })
+    expect(await result).toMatchObject({ results: [], complete: true })
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
@@ -334,7 +385,7 @@ describe("searchByCPE", () => {
     vi.useFakeTimers()
     const busy = vi.fn().mockResolvedValue(rateLimited("1"))
     vi.stubGlobal("fetch", busy)
-    const result = searchByCPE("cpe:2.3:a:x:y:1:*:*:*:*:*:*:*", { waitOnRateLimit: true })
+    const result = searchAllByCPE("cpe:2.3:a:x:y:1:*:*:*:*:*:*:*", { waitOnRateLimit: true })
     const settled = result.catch((e) => e)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(await settled).toMatchObject({ status: 429 })
@@ -342,7 +393,7 @@ describe("searchByCPE", () => {
 
     const broken = vi.fn().mockResolvedValue({ ok: false, status: 500, headers: { get: () => null }, text: async () => "", json: async () => ({ error: "boom" }) })
     vi.stubGlobal("fetch", broken)
-    await expect(searchByCPE("cpe:2.3:a:x:y:1:*:*:*:*:*:*:*", { waitOnRateLimit: true })).rejects.toMatchObject({ status: 500 })
+    await expect(searchAllByCPE("cpe:2.3:a:x:y:1:*:*:*:*:*:*:*", { waitOnRateLimit: true })).rejects.toMatchObject({ status: 500 })
     expect(broken).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
-import { batchSearch, getSourceStatus, searchByCPE } from "@/lib/heretix-api"
+import { batchSearch, getSourceStatus, searchAllByCPE } from "@/lib/heretix-api"
 import { WRITE_SLICE } from "@/lib/in-slices"
 import { scanAsset } from "@/lib/scan"
 import { notifySlackIfNeeded } from "@/lib/slack"
@@ -12,14 +12,15 @@ vi.mock("@/lib/heretix-api", async () => {
   return {
     ...actual,
     batchSearch: vi.fn().mockResolvedValue([]),
-    searchByCPE: vi.fn().mockResolvedValue({ results: [] }),
+    searchAllByCPE: vi.fn().mockResolvedValue({ results: [], total: 0, truncated: false, complete: true }),
     // A heretix-api that does not say when its sources loaded, unless a test says otherwise.
     getSourceStatus: vi.fn().mockResolvedValue(null),
   }
 })
 
 const mockedBatchSearch = batchSearch as unknown as ReturnType<typeof vi.fn>
-const mockedSearchByCPE = searchByCPE as unknown as ReturnType<typeof vi.fn>
+const mockedSearchByCPE = searchAllByCPE as unknown as ReturnType<typeof vi.fn>
+const NO_CPE_RESULTS = { results: [], total: 0, truncated: false, complete: true }
 const mockedSourceStatus = getSourceStatus as unknown as ReturnType<typeof vi.fn>
 
 vi.mock("@/lib/slack", () => ({
@@ -34,11 +35,65 @@ async function createAsset() {
   })
 }
 
+describe("scanAsset — packages searched by CPE", () => {
+  beforeEach(async () => {
+    await resetDb()
+    mockedBatchSearch.mockReset().mockResolvedValue([])
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
+  })
+
+  const finding = (n: number) => ({ id: `v${n}`, externalId: `CVE-2026-${n}`, source: "nvd", sources: ["nvd"], severity: "HIGH", cvssScore: 7.5, aliases: [] })
+  const findings = (count: number) => Array.from({ length: count }, (_, i) => finding(1000 + i))
+
+  async function createAppliance() {
+    const asset = await createAsset()
+    const pkg = await prisma.package.create({
+      data: { assetId: asset.id, name: "FortiOS", version: "7.4.3", rawVersion: "7.4.3", ecosystem: "", source: "manual", cpe: "cpe:2.3:o:fortinet:fortios:7.4.3:*:*:*:*:*:*:*", deps: [] },
+    })
+    return { asset, pkg }
+  }
+
+  it("raises an alert for every finding, past the first 50, and notices one that is gone", async () => {
+    const { asset, pkg } = await createAppliance()
+    mockedSearchByCPE.mockResolvedValue({ results: findings(71), total: 71, truncated: false, complete: true })
+    await scanAsset(asset.id)
+    expect(await prisma.alert.count({ where: { assetId: asset.id, status: "open" } })).toBe(71)
+    expect(await prisma.package.findUniqueOrThrow({ where: { id: pkg.id } })).toMatchObject({ findingsCut: false })
+
+    mockedSearchByCPE.mockResolvedValue({ results: findings(70), total: 70, truncated: false, complete: true })
+    await scanAsset(asset.id)
+    const missing = await prisma.alert.findMany({ where: { assetId: asset.id, missingSince: { not: null } } })
+    expect(missing.map((a) => a.externalId)).toEqual(["CVE-2026-1070"])
+  })
+
+  it("records a cut package and leaves its missing alerts alone", async () => {
+    const { asset, pkg } = await createAppliance()
+    mockedSearchByCPE.mockResolvedValue({ results: findings(3), total: 3, truncated: false, complete: true })
+    await scanAsset(asset.id)
+
+    mockedSearchByCPE.mockResolvedValue({ results: findings(2), total: 25_000, truncated: true, complete: false })
+    await scanAsset(asset.id)
+    expect(await prisma.package.findUniqueOrThrow({ where: { id: pkg.id } })).toMatchObject({ findingsCut: true, findingsMatched: 25_000, findingsReturned: 2 })
+    expect(await prisma.alert.count({ where: { assetId: asset.id, missingSince: { not: null } } })).toBe(0)
+  })
+
+  it("resolves nothing on the pages of an older heretix-api, which may miss one, and does not call them cut", async () => {
+    const { asset, pkg } = await createAppliance()
+    mockedSearchByCPE.mockResolvedValue({ results: findings(3), total: null, truncated: false, complete: true })
+    await scanAsset(asset.id)
+
+    mockedSearchByCPE.mockResolvedValue({ results: findings(2), total: null, truncated: false, complete: false })
+    await scanAsset(asset.id)
+    expect(await prisma.alert.count({ where: { assetId: asset.id, missingSince: { not: null } } })).toBe(0)
+    expect(await prisma.package.findUniqueOrThrow({ where: { id: pkg.id } })).toMatchObject({ findingsCut: false })
+  })
+})
+
 describe("scanAsset — scope=excluded packages", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -136,7 +191,7 @@ describe("scanAsset — inactive kernels", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -221,7 +276,7 @@ describe("scanAsset — Alert.sourcePackage (display-only grouping label)", () =
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -338,7 +393,7 @@ describe("scanAsset — reopening a no-fix acceptance once a fix exists", () => 
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -491,7 +546,7 @@ describe("scanAsset — alerts heretix-api stops reporting", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
     mockedSlack.mockClear()
   })
 
@@ -651,7 +706,7 @@ describe("scanAsset — Windows Server roles the server does not run", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset()
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
     mockedSlack.mockClear()
   })
 
@@ -740,7 +795,7 @@ describe("scanAsset — packages heretix-api cut short", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset()
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
     mockedSlack.mockClear()
   })
 
@@ -813,7 +868,7 @@ describe("scanAsset: ecosystems heretix-api has no data for", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -904,7 +959,7 @@ describe("scanAsset: a host with more new alerts than one bulk insert writes", (
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -968,7 +1023,7 @@ describe("scanAsset: scans started together", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   afterAll(async () => {
@@ -1023,7 +1078,7 @@ describe("scanAsset — unfixed findings left out", () => {
   beforeEach(async () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
-    mockedSearchByCPE.mockReset().mockResolvedValue({ results: [] })
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
   })
 
   it("asks heretix-api to leave them out only while the setting is on", async () => {

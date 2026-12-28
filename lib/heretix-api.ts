@@ -354,6 +354,10 @@ export type CpeSearchResult = {
   cpe: string
   parsed: { vendor: string; product: string; version: string | null }
   results: VulnSearchResult[]
+  // How many matched, and whether there are more after this page. Absent from an older
+  // heretix-api, whose pages also come in no fixed order (see searchAllByCPE).
+  total?: number
+  truncated?: boolean
 }
 
 export class HeretixApiError extends Error {
@@ -371,9 +375,14 @@ export class HeretixApiError extends Error {
 const LOOKUP_MAX_RETRIES = 10
 const LOOKUP_RETRY_MAX_SECONDS = 60
 
-export async function searchByCPE(cpe: string, options: { waitOnRateLimit?: boolean } = {}): Promise<CpeSearchResult> {
+/** One page of a CPE search; searchAllByCPE gathers them all. */
+async function searchCpePage(
+  cpe: string,
+  offset: number,
+  options: { waitOnRateLimit?: boolean },
+): Promise<CpeSearchResult> {
   const [baseUrl, headers] = await Promise.all([getHeretixApiUrl(), apiHeaders()])
-  const query = new URLSearchParams({ cpe })
+  const query = new URLSearchParams({ cpe, limit: String(CPE_PAGE_SIZE), offset: String(offset) })
   for (let attempt = 0; ; attempt++) {
     const res = await fetchNoRedirect(
       `${baseUrl}/api/v1/vulnerabilities/search/cpe?${query}`,
@@ -392,6 +401,48 @@ export async function searchByCPE(cpe: string, options: { waitOnRateLimit?: bool
       throw new HeretixApiError(res.status, msg)
     }
     return res.json()
+  }
+}
+
+// The most heretix-api's CPE search returns per request.
+const CPE_PAGE_SIZE = 100
+
+export type CpeSearchAllResult = Pick<CpeSearchResult, "cpe" | "parsed" | "results"> & {
+  /** How many matched; null when heretix-api did not say. */
+  total: number | null
+  /** There were more than `maxResults`. */
+  truncated: boolean
+  /** `results` is known to hold every finding, so one missing from it is no longer reported. */
+  complete: boolean
+}
+
+/**
+ * Every result of a CPE search, up to maxResults, gathered page by page. A single request
+ * stops at 50 unless told otherwise, which FortiOS or PAN-OS a few releases behind passes.
+ *
+ * An older heretix-api pages its rows in no fixed order, so its pages can repeat a finding
+ * or miss one: what they hold is worth having, but more than one of them is not complete.
+ */
+export async function searchAllByCPE(
+  cpe: string,
+  options: { waitOnRateLimit?: boolean; maxResults?: number } = {},
+): Promise<CpeSearchAllResult> {
+  const maxResults = options.maxResults ?? SEARCH_MAX_RESULTS
+  const byId = new Map<string, VulnSearchResult>()
+  for (let offset = 0; ; offset += CPE_PAGE_SIZE) {
+    const page = await searchCpePage(cpe, offset, options)
+    for (const v of page.results) if (!byId.has(v.id)) byId.set(v.id, v)
+    const stable = typeof page.truncated === "boolean"
+    const more = page.truncated ?? page.results.length === CPE_PAGE_SIZE
+    if (more && offset + CPE_PAGE_SIZE < maxResults) continue
+    return {
+      cpe: page.cpe,
+      parsed: page.parsed,
+      results: [...byId.values()],
+      total: page.total ?? null,
+      truncated: more,
+      complete: !more && (stable || offset === 0),
+    }
   }
 }
 

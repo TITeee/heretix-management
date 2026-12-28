@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { lookupSources } from "@/lib/lookup-sources"
-import { searchAllVulnerabilities, getVulnerabilityById, searchByCPE, HeretixApiError } from "@/lib/heretix-api"
+import { searchAllVulnerabilities, getVulnerabilityById, searchAllByCPE, HeretixApiError } from "@/lib/heretix-api"
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
   const cpe = searchParams.get("cpe")
   if (cpe) {
     try {
-      const data = await searchByCPE(cpe.trim())
+      const data = await searchAllByCPE(cpe.trim())
       return NextResponse.json(data)
     } catch (err) {
       const msg = err instanceof Error ? err.message : "CPE search failed"
