@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { batchSearch, getSourceStatus, searchAllByCPE } from "@/lib/heretix-api"
 import { WRITE_SLICE } from "@/lib/in-slices"
+import { carryForwardAlerts } from "@/lib/alerts"
 import { scanAsset } from "@/lib/scan"
+import { createLimiter } from "@/lib/scan-queue"
 import { notifySlackIfNeeded } from "@/lib/slack"
 import { MISSING_GRACE_MS } from "@/lib/scan-resolve"
 
@@ -34,6 +36,114 @@ async function createAsset() {
     data: { name: "host-1", hostname: "host-1", osId: "debian", osVersionId: "13", osName: "Debian 13" },
   })
 }
+
+describe("scanAsset — changes made while it runs", () => {
+  beforeEach(async () => {
+    await resetDb()
+    mockedBatchSearch.mockReset().mockResolvedValue([])
+    mockedSearchByCPE.mockReset().mockResolvedValue(NO_CPE_RESULTS)
+    mockedSlack.mockClear()
+  })
+
+  type Sent = { package: string; version: string; ecosystem?: string }
+  const answer = (...ids: string[]) => async (sent: Sent[]) => sent.map((p) => ({
+    ...p,
+    vulnerabilities: ids.map((id) => ({ id, externalId: id, source: "osv", sources: ["osv"], severity: "HIGH", cvssScore: 7.5, aliases: [] })),
+    total: ids.length,
+    truncated: false,
+  }))
+  /** heretix-api's answer, with something happening in the console before it arrives. */
+  const during = (change: () => Promise<unknown>, reply: ReturnType<typeof answer>) => async (sent: Sent[]) => {
+    await change()
+    return reply(sent)
+  }
+  const addPackage = (assetId: string, name: string, version = "1.0") =>
+    prisma.package.create({ data: { assetId, name, version, rawVersion: version, ecosystem: "npm", source: "sbom", deps: [] } })
+
+  it.each(["ignored", "in_progress"])("keeps an alert someone set to %s instead of resolving it", async (status) => {
+    const asset = await createAsset()
+    await addPackage(asset.id, "app")
+    const dev = await addPackage(asset.id, "dev-tool")
+    mockedBatchSearch.mockImplementation(answer("CVE-2026-1"))
+    await scanAsset(asset.id)
+    const alert = await prisma.alert.findFirstOrThrow({ where: { packageName: "dev-tool" } })
+
+    await prisma.package.update({ where: { id: dev.id }, data: { scope: "excluded" } })
+    mockedBatchSearch.mockImplementation(during(
+      () => prisma.alert.update({ where: { id: alert.id }, data: { status, ignoreReason: status === "ignored" ? "accepted_risk" : null } }),
+      answer("CVE-2026-1"),
+    ))
+    expect(await scanAsset(asset.id)).toMatchObject({ resolvedAlerts: 0 })
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({ status, resolveReason: null })
+    expect(await prisma.alertEvent.count({ where: { alertId: alert.id, type: "status_changed" } })).toBe(0)
+  })
+
+  it("does not reopen an auto-resolved alert someone ignored meanwhile, nor announce it", async () => {
+    const asset = await createAsset()
+    await addPackage(asset.id, "app")
+    mockedBatchSearch.mockImplementation(answer("CVE-2026-1"))
+    await scanAsset(asset.id)
+    const alert = await prisma.alert.findFirstOrThrow()
+    await prisma.alert.update({ where: { id: alert.id }, data: { status: "resolved", resolvedAt: new Date(), resolveReason: "Auto-resolved: test" } })
+    mockedSlack.mockClear()
+
+    mockedBatchSearch.mockImplementation(during(
+      () => prisma.alert.update({ where: { id: alert.id }, data: { status: "ignored", ignoreReason: "accepted_risk" } }),
+      answer("CVE-2026-1"),
+    ))
+    await scanAsset(asset.id)
+    expect(await prisma.alert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({ status: "ignored", ignoreReason: "accepted_risk" })
+    expect(mockedSlack).not.toHaveBeenCalled()
+  })
+
+  it("raises nothing for a version an import replaced, and finds the new one next time", async () => {
+    const asset = await createAsset()
+    const pkg = await addPackage(asset.id, "app")
+    await addPackage(asset.id, "other")
+    mockedBatchSearch.mockImplementation(during(
+      () => prisma.package.update({ where: { id: pkg.id }, data: { version: "1.1", rawVersion: "1.1" } }),
+      answer("CVE-2026-1"),
+    ))
+    expect(await scanAsset(asset.id)).toMatchObject({ newAlerts: 1 })
+    expect((await prisma.alert.findMany()).map((a) => a.packageName)).toEqual(["other"])
+    expect(mockedSlack.mock.calls[0][0].alerts).toHaveLength(1)
+
+    mockedBatchSearch.mockImplementation(answer("CVE-2026-1"))
+    await scanAsset(asset.id)
+    expect(await prisma.alert.findFirstOrThrow({ where: { packageName: "app" } })).toMatchObject({ packageVersion: "1.1", status: "open" })
+  })
+
+  it("does not judge an alert that moved to the version an import brought", async () => {
+    const asset = await createAsset()
+    const pkg = await addPackage(asset.id, "app")
+    mockedBatchSearch.mockImplementation(answer("CVE-2026-1"))
+    await scanAsset(asset.id)
+
+    const from = { assetId: asset.id, name: "app", version: "1.0", ecosystem: "npm" }
+    mockedBatchSearch.mockImplementation(during(async () => {
+      await prisma.package.update({ where: { id: pkg.id }, data: { version: "1.1", rawVersion: "1.1" } })
+      await carryForwardAlerts(from, { ...from, version: "1.1" })
+    }, answer()))
+    expect(await scanAsset(asset.id)).toMatchObject({ resolvedAlerts: 0 })
+    expect(await prisma.alert.findFirstOrThrow()).toMatchObject({ packageVersion: "1.1", status: "open", missingSince: null })
+  })
+
+  it("scans one asset once at a time, even when several scans may run at once", async () => {
+    const queueKey = Symbol.for("heretix.scanQueue")
+    const g = globalThis as unknown as Record<symbol, unknown>
+    const before = g[queueKey]
+    g[queueKey] = createLimiter(2)
+    try {
+      const asset = await createAsset()
+      await addPackage(asset.id, "app")
+      mockedBatchSearch.mockImplementation(during(() => new Promise((r) => setTimeout(r, 50)), answer("CVE-2026-1")))
+      const results = await Promise.all([scanAsset(asset.id), scanAsset(asset.id)])
+      expect(results.map((r) => r.newAlerts)).toEqual([1, 0])
+    } finally {
+      g[queueKey] = before
+    }
+  })
+})
 
 describe("scanAsset — packages searched by CPE", () => {
   beforeEach(async () => {

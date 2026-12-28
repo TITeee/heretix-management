@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 
 export type PackageIdentity = {
@@ -66,4 +67,29 @@ export async function carryForwardAlerts(
   })
 
   return carried.length
+}
+
+/**
+ * Changes the status of alerts for a scan, but only of those that still are as the scan read
+ * them: a scan takes minutes, and what a person decided about an alert meanwhile stands.
+ * `where` is that state. The event of each change is saved with it, in one transaction.
+ *
+ * Returns the ids that changed.
+ */
+export async function changeStatusIfUnchanged(
+  ids: string[],
+  where: Prisma.AlertWhereInput & { status: string },
+  data: Prisma.AlertUpdateManyMutationInput,
+  event: (alertId: string) => { data: Prisma.InputJsonObject; createdAt?: Date },
+): Promise<string[]> {
+  if (ids.length === 0) return []
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.alert.updateManyAndReturn({ where: { ...where, id: { in: ids } }, data, select: { id: true } })
+    if (changed.length > 0) {
+      await tx.alertEvent.createMany({
+        data: changed.map(({ id }) => ({ alertId: id, type: "status_changed", ...event(id) })),
+      })
+    }
+    return changed.map(({ id }) => id)
+  })
 }

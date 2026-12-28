@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest"
+import { afterEach, describe, it, expect, vi } from "vitest"
 import { createLimiter, scanConcurrency } from "./scan-queue"
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -43,6 +43,45 @@ describe("createLimiter", () => {
     const limiter = createLimiter(1, (w) => seen.push(w))
     await Promise.all([1, 2, 3].map(() => limiter.run(tick)))
     expect(seen).toEqual([1, 2])
+  })
+})
+
+describe("createLimiter with keys", () => {
+  it("never runs one key twice at once, and lets another key go ahead meanwhile", async () => {
+    const limiter = createLimiter(2)
+    const order: string[] = []
+    const task = (name: string, key: string) => limiter.run(async () => {
+      order.push(`start ${name}`)
+      await tick()
+      order.push(`end ${name}`)
+    }, key)
+    await Promise.all([task("a1", "a"), task("a2", "a"), task("b1", "b")])
+    expect(order.slice(0, 2)).toEqual(["start a1", "start b1"])
+    expect(order.indexOf("start a2")).toBeGreaterThan(order.indexOf("end a1"))
+    expect(limiter.running).toBe(0)
+  })
+
+  it("frees the key of a task that failed", async () => {
+    const limiter = createLimiter(1)
+    const failed = limiter.run(async () => { throw new Error("no") }, "a")
+    const next = limiter.run(async () => "ran", "a")
+    await expect(failed).rejects.toThrow("no")
+    await expect(next).resolves.toBe("ran")
+  })
+})
+
+describe("scanQueue", () => {
+  afterEach(() => {
+    delete (globalThis as unknown as Record<symbol, unknown>)[Symbol.for("heretix.scanQueue")]
+  })
+
+  it("is one queue for every copy of the module, as Next.js loads the scheduler and the routes", async () => {
+    vi.resetModules()
+    const scheduler = await import("./scan-queue")
+    vi.resetModules()
+    const routes = await import("./scan-queue")
+    expect(routes.scanQueue).not.toBe(scheduler.scanQueue)
+    expect(routes.scanQueue()).toBe(scheduler.scanQueue())
   })
 })
 

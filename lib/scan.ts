@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { batchSearch, searchAllByCPE, type UnknownBuild, type VulnSearchResult } from "@/lib/heretix-api"
 import { isUnsearchableEcosystem, mergeNoData, noDataList } from "@/lib/no-data"
+import { changeStatusIfUnchanged } from "@/lib/alerts"
 import { writeInSlices } from "@/lib/in-slices"
 import { scanQueue } from "@/lib/scan-queue"
 import { notifySlackIfNeeded, type AlertSummary } from "@/lib/slack"
@@ -62,9 +63,13 @@ export async function failInterruptedScanJobs(): Promise<number> {
 
 export type ScanResult = { newAlerts: number; resolvedAlerts: number; heldAlerts: number; cutPackages: number }
 
-/** Scans an asset when its turn comes: every scan, whoever starts it, waits in one queue (lib/scan-queue.ts). */
+/**
+ * Scans an asset when its turn comes: every scan, whoever starts it, waits in one queue
+ * (lib/scan-queue.ts). Imports and people's changes do not wait for it, so what a scan read at
+ * its start may have changed when it writes: see changeStatusIfUnchanged and installedNow.
+ */
 export function scanAsset(assetId: string): Promise<ScanResult> {
-  return scanQueue.run(() => scanAssetNow(assetId))
+  return scanQueue().run(() => scanAssetNow(assetId), assetId)
 }
 
 async function scanAssetNow(
@@ -204,11 +209,19 @@ async function scanAssetNow(
       reconcilable.add(packageKey(p.name, p.version))
     }
 
-    let newAlertCount = 0
+    /**
+     * The packages on the asset at this moment. An import or an edit during the scan can replace
+     * one: a finding of the version that is gone would become an alert no later scan closes, and
+     * its alerts have moved on to the new version, which this scan did not ask about.
+     */
+    const installedNow = async () => new Set(
+      (await prisma.package.findMany({ where: { assetId }, select: { name: true, version: true } }))
+        .map((p) => packageKey(p.name, p.version))
+    )
+
     let reopenedCount = 0
     let renamedCount = 0
     let metadataUpdatedCount = 0
-    const newAlertsList: AlertSummary[] = []
     const severityChangedList: AlertSummary[] = []
     const kevAddedList: AlertSummary[] = []
     const fixAvailableList: AlertSummary[] = []
@@ -231,7 +244,7 @@ async function scanAssetNow(
     // ids are generated up front (rather than left to the DB default) so the
     // "detected" AlertEvent rows can be built in the same pass.
     // Each new alert travels with its own events, so a slice saves both at once (see below).
-    const pendingNew: { alert: Prisma.AlertCreateManyInput; events: Prisma.AlertEventCreateManyInput[] }[] = []
+    const pendingNew: { alert: Prisma.AlertCreateManyInput; events: Prisma.AlertEventCreateManyInput[]; summary: AlertSummary | null }[] = []
 
     // A match under the id already reported does not, by itself, mean nothing
     // changed: heretix-api's own data for that id can move between scans (a CVSS
@@ -306,17 +319,15 @@ async function scanAssetNow(
     // once the results are in: switching the unfixed findings setting off reopens tens
     // of thousands at once. The event keeps the time of the decision, so a change made
     // to the alert later in this scan reads as coming after it.
-    const pendingReopen: { alert: (typeof existingAlerts)[number]; at: Date }[] = []
+    const pendingReopen = new Map<string, { alert: (typeof existingAlerts)[number]; at: Date; summary: AlertSummary | null }>()
     const reopenIfAutoResolved = (alert: (typeof existingAlerts)[number]) => {
       if (alert.status !== "resolved") return
       if (!alert.resolveReason?.startsWith(AUTO_RESOLVE_PREFIX)) return
-      pendingReopen.push({ alert, at: new Date() })
-      alert.status = "open"
-      reopenedCount++
       // Coming back because the setting was switched off is not news; coming back while
       // it is on means the finding changed (a fix, KEV, the vendor's rating or status).
-      if (alert.resolveReason === UNFIXED_LEFT_OUT_REASON && !excludeUnfixed) return
-      reopenedList.push(summarize(alert, "detected again after an auto-resolve"))
+      const quiet = alert.resolveReason === UNFIXED_LEFT_OUT_REASON && !excludeUnfixed
+      pendingReopen.set(alert.id, { alert, at: new Date(), summary: quiet ? null : summarize(alert, "detected again after an auto-resolve") })
+      alert.status = "open"
     }
 
     // An alert accepted because no fix existed (the Remediation view's "no fix
@@ -324,17 +335,13 @@ async function scanAssetNow(
     // update, which is what brings in the new fixedVersion.
     const reopenIfFixAvailable = async (alert: (typeof existingAlerts)[number]) => {
       if (alert.status !== "ignored" || !alert.reopenOnFix || !alert.fixedVersion) return
-      await prisma.alert.update({
-        where: { id: alert.id },
-        data: { status: "open", ignoreReason: null, vexJustification: null, reopenOnFix: false },
-      })
-      await prisma.alertEvent.create({
-        data: {
-          alertId: alert.id,
-          type: "status_changed",
-          data: { from: "ignored", to: "open", reason: `Fix now available: ${alert.fixedVersion}` },
-        },
-      })
+      const changed = await changeStatusIfUnchanged(
+        [alert.id],
+        { status: "ignored", reopenOnFix: true },
+        { status: "open", ignoreReason: null, vexJustification: null, reopenOnFix: false },
+        () => ({ data: { from: "ignored", to: "open", reason: `Fix now available: ${alert.fixedVersion}` } }),
+      )
+      if (changed.length === 0) return
       alert.status = "open"
       alert.reopenOnFix = false
       reopenedCount++
@@ -348,33 +355,26 @@ async function scanAssetNow(
     // decided on (in progress, or ignored by hand) are left alone.
     const applyRoleApplicability = async (alert: (typeof existingAlerts)[number], v: VulnSearchResult, notApplicable: boolean) => {
       if (notApplicable && alert.status === "open") {
-        await prisma.alert.update({
-          where: { id: alert.id },
-          data: { status: "ignored", ignoreReason: "not_affected", vexJustification: ROLE_NOT_INSTALLED_JUSTIFICATION, notApplicableByScan: true },
-        })
-        await prisma.alertEvent.create({
-          data: {
-            alertId: alert.id,
-            type: "status_changed",
-            data: { from: "open", to: "ignored", ignoreReason: "not_affected", reason: roleNotInstalledNote(v.requiresFeatures ?? []) },
-          },
-        })
+        const changed = await changeStatusIfUnchanged(
+          [alert.id],
+          // One this scan reopens is still resolved in the database: those are written together, later.
+          { status: pendingReopen.has(alert.id) ? "resolved" : "open" },
+          { status: "ignored", ignoreReason: "not_affected", vexJustification: ROLE_NOT_INSTALLED_JUSTIFICATION, notApplicableByScan: true },
+          () => ({ data: { from: "open", to: "ignored", ignoreReason: "not_affected", reason: roleNotInstalledNote(v.requiresFeatures ?? []) } }),
+        )
+        if (changed.length === 0) return
         alert.status = "ignored"
         alert.notApplicableByScan = true
         return
       }
       if (!notApplicable && alert.status === "ignored" && alert.notApplicableByScan) {
-        await prisma.alert.update({
-          where: { id: alert.id },
-          data: { status: "open", ignoreReason: null, vexJustification: null, notApplicableByScan: false },
-        })
-        await prisma.alertEvent.create({
-          data: {
-            alertId: alert.id,
-            type: "status_changed",
-            data: { from: "ignored", to: "open", reason: "The role is installed on the server, or its features are no longer known" },
-          },
-        })
+        const changed = await changeStatusIfUnchanged(
+          [alert.id],
+          { status: "ignored", notApplicableByScan: true },
+          { status: "open", ignoreReason: null, vexJustification: null, notApplicableByScan: false },
+          () => ({ data: { from: "ignored", to: "open", reason: "The role is installed on the server, or its features are no longer known" } }),
+        )
+        if (changed.length === 0) return
         alert.status = "open"
         alert.notApplicableByScan = false
         reopenedCount++
@@ -530,7 +530,12 @@ async function scanAssetNow(
           data: { from: "open", to: "ignored", ignoreReason: "not_affected", reason: roleNotInstalledNote(v.requiresFeatures ?? []) },
         })
       }
-      pendingNew.push({ alert: newAlert, events: newEvents })
+      pendingNew.push({
+        alert: newAlert,
+        events: newEvents,
+        // Not announced when set aside: the server is not affected.
+        summary: notApplicable ? null : { packageName, packageVersion, sourcePackage, externalId, severity, cvssScore, isKev },
+      })
       // Mirrors the shape of existingAlerts' select — this entry can be found
       // again later in the same scan via findByAlias, so it needs to look
       // like a real one to updateMetadataIfChanged/reopenIfAutoResolved.
@@ -556,18 +561,6 @@ async function scanAssetNow(
         notApplicableByScan: notApplicable,
         missingSince: null,
         ...scanOnly,
-      })
-      newAlertCount++
-      // Not announced: the server is not affected.
-      if (notApplicable) return
-      newAlertsList.push({
-        packageName,
-        packageVersion,
-        sourcePackage,
-        externalId,
-        severity,
-        cvssScore,
-        isKev,
       })
     }
 
@@ -644,33 +637,40 @@ async function scanAssetNow(
       }
     }
 
+    const installed = await installedNow()
+    const newAlerts = pendingNew.filter((p) => installed.has(packageKey(p.alert.packageName, p.alert.packageVersion)))
+    if (newAlerts.length < pendingNew.length) {
+      logger.info("findings of packages replaced during the scan left out", { assetId, findings: pendingNew.length - newAlerts.length })
+    }
+    const newAlertCount = newAlerts.length
+    const newAlertsList = newAlerts.flatMap((p) => p.summary ?? [])
+
     // A slice of alerts and their events in one transaction: a scan that stops part way
     // leaves no alert without its "detected" event, and the next scan creates the rest.
     // The callback form, not the array form: with the array form, ten hosts (three RHEL)
     // in a row ran the app out of its 2 GB heap again; with this one they peak at 1.5 GB.
-    if (pendingNew.length > 0) {
-      await writeInSlices(pendingNew, (slice) => prisma.$transaction(async (tx) => {
+    if (newAlerts.length > 0) {
+      await writeInSlices(newAlerts, (slice) => prisma.$transaction(async (tx) => {
         await tx.alert.createMany({ data: slice.map((p) => p.alert) })
         await tx.alertEvent.createMany({ data: slice.flatMap((p) => p.events) })
       }))
     }
 
-    await writeInSlices(pendingReopen, async (slice) => {
-      // One a later step of this scan set aside keeps that status.
-      const open = slice.filter((r) => r.alert.status === "open").map((r) => r.alert.id)
-      const other = slice.filter((r) => r.alert.status !== "open").map((r) => r.alert.id)
-      await prisma.$transaction([
-        prisma.alert.updateMany({ where: { id: { in: open } }, data: { status: "open", resolvedAt: null, resolveReason: null } }),
-        prisma.alert.updateMany({ where: { id: { in: other } }, data: { resolvedAt: null, resolveReason: null } }),
-        prisma.alertEvent.createMany({
-          data: slice.map((r) => ({
-            alertId: r.alert.id,
-            type: "status_changed",
-            data: { from: "resolved", to: "open", reason: "Detected again by scan" },
-            createdAt: r.at,
-          })),
-        }),
-      ])
+    await writeInSlices([...pendingReopen.values()], async (slice) => {
+      const event = (id: string) => ({
+        data: { from: "resolved", to: "open", reason: "Detected again by scan" },
+        createdAt: pendingReopen.get(id)!.at,
+      })
+      const cleared = { resolvedAt: null, resolveReason: null }
+      const autoResolved = { resolveReason: { startsWith: AUTO_RESOLVE_PREFIX } }
+      const idsWhere = (open: boolean) => slice.filter((r) => (r.alert.status === "open") === open).map((r) => r.alert.id)
+      const reopened = [
+        ...await changeStatusIfUnchanged(idsWhere(true), { status: "resolved", ...autoResolved }, { status: "open", ...cleared }, event),
+        // One a later step of this scan set aside keeps that status.
+        ...await changeStatusIfUnchanged(idsWhere(false), { status: "ignored", ...autoResolved }, cleared, event),
+      ]
+      reopenedCount += reopened.length
+      reopenedList.push(...reopened.flatMap((id) => pendingReopen.get(id)!.summary ?? []))
     })
 
     for (const { facts, ids } of pendingCisa.values()) await writeCisaFacts(ids, facts)
@@ -697,7 +697,9 @@ async function scanAssetNow(
     const openAlerts = existingAlerts.filter((a) => a.status === "open" || a.status === "in_progress")
     const isLeftOut = (a: (typeof existingAlerts)[number]) =>
       leftOut.get(packageKey(a.packageName, a.packageVersion))?.has(a.externalId) ?? false
+    const stillInstalled = await installedNow()
     const unreported = openAlerts.filter((a) =>
+      stillInstalled.has(packageKey(a.packageName, a.packageVersion)) &&
       !seen.has(findingKey(a.packageName, a.packageVersion, a.externalId)) &&
       (isLeftOut(a) || reconcilable.has(packageKey(a.packageName, a.packageVersion)))
     )
@@ -745,21 +747,20 @@ async function scanAssetNow(
     )
 
     const byId = new Map(existingAlerts.map((a) => [a.id, a]))
+    let resolvedCount = 0
     for (const cause of Object.keys(RESOLVE_REASONS) as AbsenceCause[]) {
-      const ids = decision.resolve.filter((r) => r.cause === cause).map((r) => r.id)
-      if (ids.length === 0) continue
-      await writeInSlices(ids, (slice) => prisma.alert.updateMany({
-        where: { id: { in: slice } },
-        data: { status: "resolved", resolvedAt: now, resolveReason: RESOLVE_REASONS[cause], missingSince: null },
-      }))
-      await writeInSlices(
-        ids.map((id) => ({
-          alertId: id,
-          type: "status_changed",
-          data: { from: byId.get(id)!.status, to: "resolved", reason: RESOLVE_REASONS[cause] },
-        })),
-        (data) => prisma.alertEvent.createMany({ data }),
-      )
+      for (const from of ["open", "in_progress"]) {
+        const ids = decision.resolve.filter((r) => r.cause === cause && byId.get(r.id)!.status === from).map((r) => r.id)
+        await writeInSlices(ids, async (slice) => {
+          const resolved = await changeStatusIfUnchanged(
+            slice,
+            { status: from },
+            { status: "resolved", resolvedAt: now, resolveReason: RESOLVE_REASONS[cause], missingSince: null },
+            () => ({ data: { from, to: "resolved", reason: RESOLVE_REASONS[cause] } }),
+          )
+          resolvedCount += resolved.length
+        })
+      }
     }
     if (decision.startMissing.length > 0) {
       await prisma.alert.updateMany({
@@ -767,7 +768,6 @@ async function scanAssetNow(
         data: { missingSince: now },
       })
     }
-    const resolvedCount = decision.resolve.length
     const heldCount = decision.held.length
     const heldAlertsList: AlertSummary[] = decision.held.map((id) => {
       const a = byId.get(id)!
