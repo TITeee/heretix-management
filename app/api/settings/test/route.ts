@@ -3,9 +3,10 @@ import { auth } from "@/lib/auth"
 import { assertPublicHttpUrl } from "@/lib/url-guard"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
+import { envHeretixApiUrl } from "@/lib/heretix-api"
 import { fetchNoRedirect, RedirectRefusedError } from "@/lib/fetch-no-redirect"
 import { isMaskedSecret } from "@/lib/settings-keys"
-import { API_KEY_NEEDED, changesHeretixApiHost, secretOrStored } from "@/lib/settings-store"
+import { API_KEY_NEEDED, apiKeyToTest, savedKeyWouldMove } from "@/lib/settings-store"
 
 export const POST = withApiErrorHandling("settings.test", async (req: NextRequest) => {
   const session = await auth()
@@ -13,9 +14,11 @@ export const POST = withApiErrorHandling("settings.test", async (req: NextReques
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const { url, apiKey: sentKey } = (await readJsonBody(req)) as { url?: unknown; apiKey?: unknown }
-  if (!url || typeof url !== "string") return NextResponse.json({ error: "url is required" }, { status: 400 })
-  const apiKey = await secretOrStored("HERETIX_API_KEY", sentKey)
+  const { url: sentUrl, apiKey: sentKey } = (await readJsonBody(req)) as { url?: unknown; apiKey?: unknown }
+  if (typeof sentUrl !== "string") return NextResponse.json({ error: "url is required" }, { status: 400 })
+  // Empty fields stand for the environment's values, as they do once saved.
+  const url = sentUrl || envHeretixApiUrl()
+  const apiKey = await apiKeyToTest(sentKey)
 
   try {
     await assertPublicHttpUrl(url)
@@ -24,7 +27,8 @@ export const POST = withApiErrorHandling("settings.test", async (req: NextReques
     return NextResponse.json({ error: msg }, { status: 400 })
   }
 
-  if (isMaskedSecret(sentKey) && await changesHeretixApiHost(url)) {
+  const key = isMaskedSecret(sentKey) ? undefined : typeof sentKey === "string" ? sentKey : ""
+  if (await savedKeyWouldMove({ url, key })) {
     return NextResponse.json({ error: API_KEY_NEEDED }, { status: 400 })
   }
 

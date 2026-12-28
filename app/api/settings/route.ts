@@ -5,9 +5,9 @@ import { createAuditLog } from "@/lib/audit"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { EDITABLE_SETTING_KEYS, SECRET_SETTING_KEYS, isMaskedSecret, maskSecret } from "@/lib/settings-keys"
-import { API_KEY_NEEDED, changesHeretixApiHost } from "@/lib/settings-store"
+import { API_KEY_NEEDED, savedKeyWouldMove } from "@/lib/settings-store"
 import { assertPublicHttpUrl } from "@/lib/url-guard"
-import { getHeretixApiKey } from "@/lib/heretix-api"
+import { getHeretixApiUrl } from "@/lib/heretix-api"
 import { retentionProblem, RETENTION_KEYS } from "@/lib/retention"
 
 // Keys any signed-in user may read — a non-admin only needs the AI Insight
@@ -31,13 +31,18 @@ export const GET = withApiErrorHandling("settings.get", async () => {
       // Even an admin's page gets secrets masked: once saved, they are only used here.
       .map((s) => [s.key, SECRET_SETTING_KEYS.has(s.key) ? maskSecret(s.value) : s.value])
   )
+  if (isAdmin) {
+    // What is in use, which can come from the environment; of the key, only that it does.
+    map.HERETIX_API_URL = await getHeretixApiUrl()
+    if (!map.HERETIX_API_KEY && process.env.HERETIX_API_KEY) map.HERETIX_API_KEY_IN_ENV = "true"
+  }
   return NextResponse.json(map)
 })
 
 // What is wrong with a URL setting's value, or null. The connection tests
 // checked these, but saving did not, so a value never tested was used as is.
 async function urlProblem(key: string, value: string): Promise<string | null> {
-  if (key === "HERETIX_API_URL" || (key === "SLACK_WEBHOOK_URL" && value !== "")) {
+  if ((key === "HERETIX_API_URL" || key === "SLACK_WEBHOOK_URL") && value !== "") {
     if (key === "SLACK_WEBHOOK_URL" && !value.startsWith("https://")) {
       return "SLACK_WEBHOOK_URL must be an https URL"
     }
@@ -75,8 +80,8 @@ export const PATCH = withApiErrorHandling("settings.update", async (req: NextReq
     updates.push([key, value])
   }
   const changed = new Map(updates)
-  const newUrl = changed.get("HERETIX_API_URL")
-  if (newUrl !== undefined && !changed.has("HERETIX_API_KEY") && await changesHeretixApiHost(newUrl) && await getHeretixApiKey()) {
+  const [url, key] = [changed.get("HERETIX_API_URL"), changed.get("HERETIX_API_KEY")]
+  if ((url !== undefined || key !== undefined) && await savedKeyWouldMove({ url, key })) {
     return NextResponse.json({ error: API_KEY_NEEDED }, { status: 400 })
   }
 

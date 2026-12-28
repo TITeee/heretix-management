@@ -40,6 +40,9 @@ type Tag = { id: string; name: string; color: string | null; type: string }
 export default function SettingsPage() {
   const [vulnApiUrl, setVulnApiUrl] = useState("")
   const [vulnApiKey, setVulnApiKey] = useState("")
+  // As loaded or last saved: Save sends only what was changed, so that a value from the environment stays there.
+  const [savedApi, setSavedApi] = useState({ url: "", key: "" })
+  const [apiKeyInEnv, setApiKeyInEnv] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState("")
@@ -101,8 +104,11 @@ export default function SettingsPage() {
         return r.json().catch(() => ({}))
       })
       .then((data: Record<string, string>) => {
-        setVulnApiUrl(data.HERETIX_API_URL ?? "http://localhost:5000")
-        setVulnApiKey(data.HERETIX_API_KEY ?? "")
+        const api = { url: data.HERETIX_API_URL ?? "", key: data.HERETIX_API_KEY ?? "" }
+        setVulnApiUrl(api.url)
+        setVulnApiKey(api.key)
+        setSavedApi(api)
+        setApiKeyInEnv(data.HERETIX_API_KEY_IN_ENV === "true")
         setSlackEnabled(data.SLACK_ENABLED === "true")
         setSlackWebhookUrl(data.SLACK_WEBHOOK_URL ?? "")
         setSlackMinSeverity(data.SLACK_MIN_SEVERITY ?? "ALL")
@@ -174,10 +180,14 @@ export default function SettingsPage() {
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setSaving(true)
-    const error = await saveSettings({ HERETIX_API_URL: vulnApiUrl, HERETIX_API_KEY: vulnApiKey })
+    const changed: Record<string, string> = {}
+    if (vulnApiUrl !== savedApi.url) changed.HERETIX_API_URL = vulnApiUrl
+    if (vulnApiKey !== savedApi.key) changed.HERETIX_API_KEY = vulnApiKey
+    const error = Object.keys(changed).length > 0 ? await saveSettings(changed) : ""
     setSaving(false)
     setSaveError(error)
     if (error) return
+    setSavedApi({ url: vulnApiUrl, key: vulnApiKey })
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -356,7 +366,7 @@ export default function SettingsPage() {
                 type="password"
                 value={vulnApiKey}
                 onChange={(e) => setVulnApiKey(e.target.value)}
-                placeholder="Leave blank if not required"
+                placeholder={apiKeyInEnv ? "Set in the environment (HERETIX_API_KEY)" : "heretix-api's API_KEY"}
               />
             </div>
 

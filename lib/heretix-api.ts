@@ -1,14 +1,20 @@
 import { prisma } from "@/lib/db"
 import { fetchNoRedirect } from "@/lib/fetch-no-redirect"
 
+/** heretix-api's address when Settings has none. */
+export function envHeretixApiUrl(): string {
+  return process.env.HERETIX_API_URL || "http://localhost:5000"
+}
+
+// An empty value in Settings is not set: the environment's counts then.
 export async function getHeretixApiUrl(): Promise<string> {
   const setting = await prisma.setting.findUnique({ where: { key: "HERETIX_API_URL" } })
-  return setting?.value ?? process.env.HERETIX_API_URL ?? "http://localhost:5000"
+  return setting?.value || envHeretixApiUrl()
 }
 
 export async function getHeretixApiKey(): Promise<string | null> {
   const setting = await prisma.setting.findUnique({ where: { key: "HERETIX_API_KEY" } })
-  return setting?.value ?? process.env.HERETIX_API_KEY ?? null
+  return setting?.value || process.env.HERETIX_API_KEY || null
 }
 
 async function apiHeaders(): Promise<Record<string, string>> {

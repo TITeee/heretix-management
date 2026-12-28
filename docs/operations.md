@@ -72,7 +72,7 @@ Needs Node.js 22 (as in the Docker image), pnpm, PostgreSQL 15+ with a `heretix_
 | `SEED_EMAIL` / `SEED_PASSWORD` / `SEED_NAME` | | `admin@example.com` / (generated, printed once) / `Administrator` | The admin user `seed` creates. `SEED_PASSWORD` must be at least 12 characters |
 | `MAX_IMPORT_BODY_MB` | | `50` | Largest SBOM, CSV or VEX upload accepted, in MB; a larger one is refused with 413. A heretix-cli SBOM is about 1.1 KB a package. Other requests are limited to 1 MB |
 
-heretix-api's URL and key are read from Settings first, so they can be changed without a restart. Slack, SLA, and the AI model are configured in Settings only.
+heretix-api's URL and key are read from Settings first, so they can be changed without a restart. A field emptied in Settings means the environment's value again. Slack, SLA, and the AI model are configured in Settings only.
 
 ## Upgrading
 
@@ -210,7 +210,7 @@ On first start, the container creates the database schema before the console ans
 - with heretix-api on another server, `HERETIX_API_URL` points there and its port 5000 is reachable. A URL with `localhost` never works from inside the container; with heretix-api on the same server, leave `HERETIX_API_URL` unset (it defaults to `http://host.docker.internal:5000`).
 - the URL is heretix-api's own address. A redirect (a proxy from `http://` to `https://`, a login page) is not followed; the message names where it leads.
 
-The saved API key is only sent to the server it was saved for: when the scheme, host or port of the URL changes, enter the key again.
+The saved API key, or the one in the environment, is only sent to the server it was given for: when the scheme, host or port of the URL changes, enter the key again.
 
 ### The admin password was lost
 

@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, afterAll, vi } from "vitest"
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { prisma } from "@/lib/db"
+import { getHeretixApiKey, getHeretixApiUrl } from "@/lib/heretix-api"
 import { resetDb } from "@/lib/test-utils/db"
 import { GET, PATCH } from "./route"
 import { POST as TEST_CONNECTION } from "./test/route"
@@ -127,6 +128,69 @@ describe("/api/settings", () => {
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  describe("with heretix-api's URL and key in the environment", () => {
+    const ENV_URL = "http://localhost:5900"
+    const testKey = async (url: string, apiKey: unknown) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200 }))
+      try {
+        const res = await TEST_CONNECTION(new NextRequest("http://localhost/api/settings/test", { method: "POST", body: JSON.stringify({ url, apiKey }) }))
+        const call = fetchSpy.mock.calls[0]
+        return { status: res.status, url: call?.[0], key: (call?.[1]?.headers as Record<string, string> | undefined)?.["x-api-key"] }
+      } finally {
+        fetchSpy.mockRestore()
+      }
+    }
+    beforeEach(() => {
+      vi.stubEnv("HERETIX_API_URL", ENV_URL)
+      vi.stubEnv("HERETIX_API_KEY", "env-key-123456")
+    })
+    afterEach(() => { vi.unstubAllEnvs() })
+
+    it("takes an empty value in Settings as not set", async () => {
+      await prisma.setting.createMany({ data: [{ key: "HERETIX_API_KEY", value: "" }, { key: "HERETIX_API_URL", value: "" }] })
+      expect(await getHeretixApiKey()).toBe("env-key-123456")
+      expect(await getHeretixApiUrl()).toBe(ENV_URL)
+    })
+
+    it("tells the page the URL in use and that there is a key, not the key", async () => {
+      const body = await (await GET()).json()
+      expect(body).toMatchObject({ HERETIX_API_URL: ENV_URL, HERETIX_API_KEY_IN_ENV: "true" })
+      expect(JSON.stringify(body)).not.toContain("3456")
+      await prisma.setting.create({ data: { key: "HERETIX_API_KEY", value: "stored-key-abcdef" } })
+      expect((await (await GET()).json()).HERETIX_API_KEY_IN_ENV).toBeUndefined()
+    })
+
+    it("tests with the environment's values for empty fields", async () => {
+      expect(await testKey(ENV_URL, "")).toMatchObject({ status: 200, key: "env-key-123456" })
+      expect(await testKey("", "")).toMatchObject({ status: 200, url: `${ENV_URL}/api/v1/vulnerabilities/stats`, key: "env-key-123456" })
+      expect(await testKey(ENV_URL, "typed")).toMatchObject({ status: 200, key: "typed" })
+    })
+
+    it("sends the environment's key to no other server, in one step or two", async () => {
+      const other = "http://localhost:5901"
+      for (const key of ["", undefined, "\u2022\u2022\u2022\u2022"]) {
+        expect(await testKey(other, key)).toMatchObject({ status: 400, url: undefined })
+        expect((await patch({ HERETIX_API_URL: other, HERETIX_API_KEY: key })).status).toBe(400)
+      }
+      // Another server with a key of its own, then that key cleared: the environment's would take its place.
+      expect((await patch({ HERETIX_API_URL: other, HERETIX_API_KEY: "own-key" })).status).toBe(200)
+      expect((await patch({ HERETIX_API_KEY: "" })).status).toBe(400)
+      expect(await testKey(other, "")).toMatchObject({ status: 400, url: undefined })
+      expect(await getHeretixApiKey()).toBe("own-key")
+      // Nor does that key go to the environment's server; both back to the environment is fine.
+      expect((await patch({ HERETIX_API_URL: "" })).status).toBe(400)
+      expect((await patch({ HERETIX_API_URL: "", HERETIX_API_KEY: "" })).status).toBe(200)
+      expect([await getHeretixApiUrl(), await getHeretixApiKey()]).toEqual([ENV_URL, "env-key-123456"])
+    })
+
+    it("lets a wrong URL saved over the environment's be put right without the key", async () => {
+      await prisma.setting.createMany({ data: [{ key: "HERETIX_API_KEY", value: "" }, { key: "HERETIX_API_URL", value: "http://localhost:5000" }] })
+      expect((await patch({ HERETIX_API_URL: ENV_URL })).status).toBe(200)
+      await patch({ HERETIX_API_URL: "" })
+      expect(await getHeretixApiUrl()).toBe(ENV_URL)
+    })
   })
 
   it("answers a body over the limit with 413", async () => {
