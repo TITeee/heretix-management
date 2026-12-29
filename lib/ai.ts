@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db"
 
 import { DEFAULT_AI_MODEL } from "@/lib/ai-models"
+import { fetchNoRedirect } from "@/lib/fetch-no-redirect"
 
 const DEFAULT_MODEL = DEFAULT_AI_MODEL
 
@@ -43,7 +44,7 @@ export async function callAnthropic(params: {
   system: string
   messages: ChatMessage[]
 }): Promise<string> {
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  const res = await fetchNoRedirect("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -57,7 +58,7 @@ export async function callAnthropic(params: {
       messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
     }),
     signal: AbortSignal.timeout(60_000),
-  })
+  }, "") // the address is not a setting
 
   if (!res.ok) {
     const text = await res.text().catch(() => "")
