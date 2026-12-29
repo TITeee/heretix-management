@@ -13,7 +13,7 @@ async function asset(name: string, tags: string[] = []) {
   return prisma.asset.create({
     data: {
       name, hostname: name, osId: "debian", osVersionId: "13", osName: "Debian 13",
-      sbomTool: "heretix-cli 0.5.3", scannedAt: at("2026-11-02"),
+      sbomTool: "heretix-cli 0.5.3", scannedAt: at("2026-11-02"), inventoryAt: at("2026-11-02"),
       assetTags: { create: tags.map((tagId) => ({ tagId })) },
     },
   })
@@ -194,6 +194,38 @@ describe("executive report", () => {
       ["bash", 1, 1, ["b1"]],
       ["openssl", 4, 4, ["core1", "web1", "a1"]],
     ])
+  })
+
+  it("goes by when the packages were collected, not by the last scan, to list an asset as not checked", async () => {
+    // Every one was scanned on the day of the report.
+    const make = async (name: string, data: { inventoryAt?: Date | null; sbomTool?: string | null; assetType?: string }, scan: { completedAt: Date; status: string } = { completedAt: now, status: "completed" }) => {
+      const a = await asset(name)
+      await prisma.asset.update({ where: { id: a.id }, data: { scannedAt: now, ...data } })
+      await prisma.scanJob.create({ data: { assetId: a.id, ...scan } })
+    }
+    const day = 24 * 60 * 60 * 1000
+    const limit = new Date(now.getTime() - 7 * day)
+    await make("fresh", { inventoryAt: at("2026-11-02") })
+    await make("at-limit", { inventoryAt: limit })
+    await make("past-limit", { inventoryAt: new Date(limit.getTime() - 1) })
+    await make("unknown", { inventoryAt: null })
+    await make("no-tool-named", { inventoryAt: at("2026-10-01"), sbomTool: null })
+    await make("by-hand", { inventoryAt: null, sbomTool: null })
+    await make("image-old", { inventoryAt: at("2026-01-01"), assetType: "docker_image" })
+    await make("image-unknown", { inventoryAt: null, assetType: "docker_image" })
+    // An image and a product added by hand still have to be scanned.
+    const old = { completedAt: at("2026-10-01"), status: "completed" }
+    await make("image-unscanned", { inventoryAt: at("2026-01-01"), assetType: "docker_image" }, old)
+    await make("by-hand-unscanned", { inventoryAt: null, sbomTool: null }, old)
+    await make("image-failed", { inventoryAt: at("2026-01-01"), assetType: "docker_image" }, { completedAt: now, status: "failed" })
+
+    const { scanGaps } = (await buildExecutiveReport({ period, tagIds: [], now })).decisions
+    expect(scanGaps.total).toBe(6)
+    expect(scanGaps.rows.map((r) => [r.assetName, r.collected, r.inventoryAt?.toISOString().slice(0, 10) ?? null])).toEqual(expect.arrayContaining([
+      ["past-limit", true, "2026-10-26"], ["unknown", true, null], ["no-tool-named", true, "2026-10-01"],
+    ]))
+    const names = scanGaps.rows.map((r) => r.assetName)
+    for (const name of ["fresh", "at-limit", "by-hand", "image-old", "image-unknown"]) expect(names).not.toContain(name)
   })
 
   it("lists what needs a decision, the internet-facing exposure and the accepted risks with who accepted them", async () => {

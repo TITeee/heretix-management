@@ -3,7 +3,7 @@ import { buildRemediationPlan } from "./remediation"
 import { buildPlanDocument, type PlanAlert, type PlanAsset, type PlanPackage } from "./remediation-plan"
 import { planData, PLAN_DATA_SCHEMA } from "./remediation-plan-json"
 
-const host: PlanAsset = { name: "web-01", hostname: "web-01", assetType: "host", osName: "Debian 12", scannedAt: new Date("2026-11-28T00:00:00Z"), sbomTool: "heretix-cli 0.12.0" }
+const host: PlanAsset = { name: "web-01", hostname: "web-01", assetType: "host", osName: "Debian 12", scannedAt: new Date("2026-11-28T00:00:00Z"), inventoryAt: new Date("2026-11-20T00:00:00Z"), sbomTool: "heretix-cli 0.12.0" }
 const now = new Date("2026-11-29T00:00:00Z")
 
 let n = 0

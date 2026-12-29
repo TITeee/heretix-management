@@ -4,7 +4,7 @@ import { buildPlanDocument, isSafeToken, type OsUpdateItem, type PlanAlert, type
 import { renderPlanMarkdown, mdFence, mdText } from "./remediation-plan-md"
 import { renderPlanScript } from "./remediation-plan-sh"
 
-const host: PlanAsset = { name: "web-01", hostname: "web-01", assetType: "host", osName: "Debian 12", scannedAt: new Date("2026-11-28T00:00:00Z"), sbomTool: "heretix-cli 0.9.0" }
+const host: PlanAsset = { name: "web-01", hostname: "web-01", assetType: "host", osName: "Debian 12", scannedAt: new Date("2026-11-28T00:00:00Z"), inventoryAt: new Date("2026-11-20T00:00:00Z"), sbomTool: "heretix-cli 0.9.0" }
 const now = new Date("2026-11-29T00:00:00Z")
 
 let n = 0
@@ -308,6 +308,16 @@ describe("isSafeToken", () => {
   it("takes package names and versions of dpkg, rpm and apk, and nothing a shell reads", () => {
     for (const ok of ["a", "libssl3", "openssl-libs", "1:3.0.7-24.el9", "3.0.11-1~deb12u2", "g++", "libstdc++6", "python3.11"]) expect(isSafeToken(ok), ok).toBe(true)
     for (const bad of ["a b", "a;b", "$(x)", "`x`", "a'b", "-rf", "gzip-", "-", "a\nb", ""]) expect(isSafeToken(bad), bad).toBe(false)
+  })
+})
+
+describe("renderPlanMarkdown: when the packages were collected", () => {
+  const line = (asset: PlanAsset) => renderPlanMarkdown(doc([alert({})], [pkg({})], asset)).split("\n").find((l) => l.startsWith("- Inventory:"))
+
+  it("is the inventory's time and not the last scan's, and unknown when it is", () => {
+    expect(line(host)).toContain("- Inventory: 2026-11-20T00:00:00.000Z, heretix-cli")
+    expect(line({ ...host, inventoryAt: null })).toContain("- Inventory: unknown, heretix-cli")
+    expect(line({ ...host, inventoryAt: null, sbomTool: null })).toBe("- Inventory: unknown")
   })
 })
 

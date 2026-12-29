@@ -253,7 +253,7 @@ function Decisions({ report }: { report: ExecutiveReport }) {
               <Table
                 head={["Asset", "Package list collected", "Last vulnerability check", "Last check failed"]}
                 rows={d.scanGaps.rows.map((r) => [
-                  <AssetLink key="a" asset={r} />, day(r.inventoryAt), day(r.lastScanAt),
+                  <AssetLink key="a" asset={r} />, r.collected && !r.inventoryAt ? "Unknown" : day(r.inventoryAt), day(r.lastScanAt),
                   r.lastScanFailed ? <span key="f" className={TONE_TEXT.overdue}>Yes</span> : "–",
                 ])}
               />
@@ -437,7 +437,7 @@ function Notes({ report }: { report: ExecutiveReport }) {
         )}
         <li>A crown marks an asset tagged {MISSION_CRITICAL_TAG}, a globe one tagged {INTERNET_FACING_TAG}.</li>
         <li>Past counts are rebuilt from each finding&apos;s history of status changes, VEX imports included.</li>
-        <li>Long overdue means over {OVERDUE_LONG_DAYS} days past the due date; not checked means no package list or vulnerability check in the last {SCAN_STALE_DAYS} days.</li>
+        <li>Long overdue means over {OVERDUE_LONG_DAYS} days past the due date; not checked means no package list or vulnerability check in the last {SCAN_STALE_DAYS} days, or a package list whose age is unknown until the next SBOM import. An image&apos;s package list does not age.</li>
         <li>Finding data (severity, exploitation) was last refreshed {report.lastMetadataRefresh ? moment(report.lastMetadataRefresh) : "never"}.</li>
       </ul>
     </Section>

@@ -85,7 +85,7 @@ export async function readWorkarounds(
 export async function loadPlanDocument(assetId: string, fetcher: DetailFetcher | null = fetchDetail): Promise<PlanDocument | null> {
   const asset = await prisma.asset.findUnique({
     where: { id: assetId },
-    select: { name: true, hostname: true, assetType: true, osName: true, scannedAt: true, sbomTool: true },
+    select: { name: true, hostname: true, assetType: true, osName: true, scannedAt: true, inventoryAt: true, sbomTool: true },
   })
   if (!asset) return null
 

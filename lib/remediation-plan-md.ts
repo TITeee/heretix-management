@@ -203,7 +203,7 @@ export function renderPlanMarkdown(doc: PlanDocument): string {
   out.push([
     `- ${a.assetType === "docker_image" ? "Image" : "Host"}: ${mdText(a.hostname)}`,
     `- OS: ${mdText(a.osName || "unknown")}`,
-    `- Inventory: ${a.scannedAt ? a.scannedAt.toISOString() : "unknown"}${a.sbomTool ? `, ${mdText(a.sbomTool)}` : ""}`,
+    `- Inventory: ${a.inventoryAt ? a.inventoryAt.toISOString() : "unknown"}${a.sbomTool ? `, ${mdText(a.sbomTool)}` : ""}`,
     `- Generated: ${doc.generatedAt.toISOString()} by heretix-management, for ${doc.alertCount} open finding(s)`,
   ].join("\n"))
   out.push("> Generated from the asset's data by code; nothing in it was written by a model. The checks say what code verified; everything else is for you to judge before approving. heretix runs none of these steps.")

@@ -26,6 +26,8 @@ export type PlanAsset = {
   assetType: string
   osName: string
   scannedAt: Date | null
+  /** When the packages were collected; scannedAt is the last scan. */
+  inventoryAt: Date | null
   sbomTool: string | null
 }
 

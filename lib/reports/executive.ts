@@ -114,7 +114,8 @@ export type ExecutiveReport = {
     /** One row per package and vendor status; assets holds the first few, the most important first. */
     noFix: { total: number; rows: { target: string; fixStatus: string | null; assetCount: number; assets: AssetRef[]; alerts: number; kev: number; critical: number }[] }
     longOverdue: { total: number; rows: (AssetRef & { alerts: number; oldestDue: Date | null })[] }
-    scanGaps: { total: number; rows: (AssetRef & { inventoryAt: Date | null; lastScanAt: Date | null; lastScanFailed: boolean })[] }
+    /** collected: the packages came from an SBOM, so a null inventoryAt is a time not known rather than none to give. */
+    scanGaps: { total: number; rows: (AssetRef & { collected: boolean; inventoryAt: Date | null; lastScanAt: Date | null; lastScanFailed: boolean })[] }
     malicious: { total: number; rows: (AssetRef & { packageName: string; packageVersion: string; ecosystem: string; externalId: string })[] }
   }
   internetFacing: TaggedAssets
@@ -126,7 +127,7 @@ export type ExecutiveReport = {
   topAssets: AssetSummary[]
 }
 
-type AssetInfo = { id: string; name: string; scannedAt: Date | null; sbomTool: string | null; tagIds: string[] }
+type AssetInfo = { id: string; name: string; assetType: string; inventoryAt: Date | null; sbomTool: string | null; tagIds: string[] }
 
 function emptyPeriod(): PeriodNumbers {
   return {
@@ -216,7 +217,7 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
 
   const [assetRows, tags, openRows, periodRows, previousRows, openCountRows, scanStatuses, refresh, noFixRead, maliciousRead, acceptedRead, slaSetting] = await Promise.all([
     prisma.asset.findMany({
-      select: { id: true, name: true, scannedAt: true, sbomTool: true, assetTags: { select: { tagId: true } } },
+      select: { id: true, name: true, assetType: true, inventoryAt: true, sbomTool: true, assetTags: { select: { tagId: true } } },
       orderBy: { name: "asc" },
     }),
     prisma.tag.findMany({ where: { type: "asset" }, select: { id: true, name: true, isDefault: true }, orderBy: { name: "asc" } }),
@@ -242,7 +243,7 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
   }
   const onTimeTarget = slaConfig.onTimeTargetPercent / 100
 
-  const everyAsset: AssetInfo[] = assetRows.map((a) => ({ id: a.id, name: a.name, scannedAt: a.scannedAt, sbomTool: a.sbomTool, tagIds: a.assetTags.map((t) => t.tagId) }))
+  const everyAsset: AssetInfo[] = assetRows.map((a) => ({ id: a.id, name: a.name, assetType: a.assetType, inventoryAt: a.inventoryAt, sbomTool: a.sbomTool, tagIds: a.assetTags.map((t) => t.tagId) }))
 
   // The assets covered: those carrying any chosen tag, or all of them. The reads above are
   // fleet-wide; every number and list below is taken from the covered assets' rows alone.
@@ -358,11 +359,14 @@ export async function buildExecutiveReport(options: { period: ReportPeriod; tagI
     const status = scanStatuses.get(a.id)
     const lastScanAt = status?.lastSuccessAt ?? null
     const lastScanFailed = status?.lastAttempt?.failed ?? false
-    // An inventory only goes stale when it is collected (an SBOM); a product added by hand has none.
-    const inventoryStale = a.sbomTool != null && (a.scannedAt == null || a.scannedAt < staleBefore)
+    // Only what was collected (an SBOM) goes stale: a product added by hand has no such time, and an
+    // image does not change once it is built. An unknown time is listed, or an asset nobody
+    // imports any more would never be.
+    const collected = a.sbomTool != null || a.inventoryAt != null
+    const inventoryStale = collected && a.assetType !== "docker_image" && (a.inventoryAt == null || a.inventoryAt < staleBefore)
     const scanStale = lastScanAt == null || lastScanAt < staleBefore
     return inventoryStale || scanStale || lastScanFailed
-      ? [{ ...ref(a.id), inventoryAt: a.scannedAt, lastScanAt, lastScanFailed }]
+      ? [{ ...ref(a.id), collected, inventoryAt: a.inventoryAt, lastScanAt, lastScanFailed }]
       : []
   })
 
