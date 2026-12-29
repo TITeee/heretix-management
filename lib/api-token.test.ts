@@ -22,7 +22,11 @@ describe("isApiTokenScope", () => {
   it("accepts only the defined scopes", () => {
     expect(isApiTokenScope("import")).toBe(true)
     expect(isApiTokenScope("scan")).toBe(true)
+    expect(isApiTokenScope("remediate")).toBe(true)
+    expect(isApiTokenScope("read")).toBe(true)
     expect(isApiTokenScope("admin")).toBe(false)
+    expect(isApiTokenScope("write")).toBe(false)
+    expect(isApiTokenScope("READ")).toBe(false)
     expect(isApiTokenScope(undefined)).toBe(false)
   })
 })

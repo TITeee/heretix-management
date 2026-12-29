@@ -12,6 +12,10 @@ describe("isApiTokenRequest", () => {
     // ...and reports what it applied.
     expect(isApiTokenRequest("/api/remediation/runs", "Bearer hx_abc")).toBe(true)
 
+    // An AI agent reads over MCP (the read scope).
+    expect(isApiTokenRequest("/api/mcp", "Bearer hx_abc")).toBe(true)
+
+    expect(isApiTokenRequest("/api/mcp/x", "Bearer hx_abc")).toBe(false)
     expect(isApiTokenRequest("/api/assets/cm123", "Bearer hx_abc")).toBe(false)
     expect(isApiTokenRequest("/api/alerts", "Bearer hx_abc")).toBe(false)
     expect(isApiTokenRequest("/api/settings/api-tokens", "Bearer hx_abc")).toBe(false)

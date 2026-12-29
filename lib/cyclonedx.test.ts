@@ -455,3 +455,21 @@ describe("runtime facts from heretix-cli (in-use, used-by, needs-restart)", () =
     expect(pkg(inv, "tzdata")).toMatchObject({ inUse: null, usedBy: [], needsRestart: false })
   })
 })
+
+describe("convertCycloneDXToInventory — when the packages were collected", () => {
+  const convert = (timestamp?: unknown) => convertCycloneDXToInventory({ bomFormat: "CycloneDX", metadata: { component: { name: "h", type: "application" }, timestamp }, components: [] } as CycloneDXBom)
+
+  it("is the SBOM's timestamp, in UTC", () => {
+    for (const [timestamp, want] of [["2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000Z"], ["2026-01-01T09:00:00+09:00", "2026-01-01T00:00:00.000Z"], ["2026-01-01", "2026-01-01T00:00:00.000Z"]]) {
+      expect(convert(timestamp)).toMatchObject({ collectedAt: want, scannedAt: want })
+    }
+  })
+
+  // The import goes on with its own time as scannedAt; the database refused some of these, which failed it.
+  it.each([undefined, null, "", "not a date", 5, {}, [], "2026-13-45T00:00:00Z", "0000-01-01T00:00:00Z", "+275000-01-01T00:00:00Z"])("is not known from %j", (timestamp) => {
+    const before = Date.now()
+    const { collectedAt, scannedAt } = convert(timestamp)
+    expect(collectedAt).toBeNull()
+    expect(new Date(scannedAt).getTime()).toBeGreaterThanOrEqual(before)
+  })
+})

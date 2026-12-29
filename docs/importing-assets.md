@@ -124,8 +124,9 @@ A CI job can upload an SBOM and scan it in one request, with an access token ins
    - `import`: `POST /api/assets` (upload an SBOM)
    - `scan`: `POST /api/assets/[id]/scan`, and `?scan=true` on import
    - `remediate`: `GET /api/remediation/plan`, an asset's OS updates as data, read by `heretix-cli remediate`, and `POST /api/remediation/runs`, where it reports what it applied
+   - `read`: `POST /api/mcp`, for an AI agent that reads assets, alerts, packages and remediation plans ([mcp.md](mcp.md)). CI does not need it: a token with it can read every vulnerability of every asset
 
-   A token works on its scopes' endpoints only. It cannot sign in to the console or read alerts, users, or settings, and only its SHA-256 hash is stored. Revoke it from the same page; a revoked or expired token can then be deleted (its history stays in the audit log).
+   A token works on its scopes' endpoints only. It cannot sign in to the console or read users or settings, and only a `read` token can read alerts. Only its SHA-256 hash is stored. Revoke it from the same page; a revoked or expired token can then be deleted (its history stays in the audit log).
 
 2. Post the SBOM as the request body:
 

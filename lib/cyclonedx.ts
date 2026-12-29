@@ -306,6 +306,14 @@ function inUseOf(c: CycloneDXComponent): boolean | null {
   return v === "true" ? true : v === "false" ? false : null
 }
 
+/** The SBOM's timestamp, or null when it has none or one that is no date the database can hold. */
+function collectionTime(timestamp: unknown): string | null {
+  if (typeof timestamp !== "string") return null
+  const time = new Date(timestamp)
+  const year = time.getUTCFullYear() // NaN for no date at all
+  return year >= 1970 && year <= 9999 ? time.toISOString() : null
+}
+
 /**
  * Converts a CycloneDX SBOM (heretix-cli, Syft, Trivy, cdxgen) into the
  * inventory shape the asset import path consumes (the same shape heretix-cli's
@@ -445,12 +453,15 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
   })
 
   const type = bom.metadata?.component?.type === "container" ? "docker_image" : "host"
+  const collectedAt = collectionTime(bom.metadata?.timestamp)
 
   return {
     version: "1.0",
     hostname,
     type,
-    scannedAt: bom.metadata?.timestamp ?? new Date().toISOString(),
+    scannedAt: collectedAt ?? new Date().toISOString(),
+    // Only the SBOM's own word: without a timestamp, when the packages were collected is not known.
+    collectedAt,
     os: { id: osId, versionId: osVersionId, name: osName },
     sbomTool: extractSbomTool(bom),
     packages,

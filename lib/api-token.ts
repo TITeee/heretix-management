@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from "node:crypto"
 
 /**
- * What an API token may do. Deliberately narrow — each scope is one route —
- * so a leaked CI secret can import SBOMs and trigger scans, and nothing else:
- * no alerts, users, or settings.
+ * What an API token may do. Deliberately narrow — each scope is one route or
+ * two — so a leaked CI secret can import SBOMs and trigger scans, and nothing
+ * else. Only `read` gives out alerts, and it changes nothing; no scope reaches
+ * users or settings.
  *   import → POST /api/assets (inventory/SBOM import only)
  *   scan   → POST /api/assets/[id]/scan, and POST /api/assets?scan=true
  *   remediate → GET /api/remediation/plan (an asset's OS updates, as data, for heretix-cli remediate)
  *               and POST /api/remediation/runs (what it applied, kept in the audit log)
+ *   read → POST /api/mcp (the read-only MCP server: assets, alerts, packages and plans of every asset)
  */
-export const API_TOKEN_SCOPES = ["import", "scan", "remediate"] as const
+export const API_TOKEN_SCOPES = ["import", "scan", "remediate", "read"] as const
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number]
 
 export const TOKEN_PREFIX = "hx_"

@@ -32,7 +32,11 @@ model Asset {
   osId             String
   osVersionId      String
   osName           String
+  // The last scan, or the SBOM's timestamp when none ran since the import.
   scannedAt        DateTime?
+  // When the packages were collected: the timestamp of the last imported SBOM. Null for an
+  // asset registered by hand, not imported since the column exists, or whose SBOM has none. No scan changes it.
+  inventoryAt      DateTime?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools
   packages         Package[]
   installedPrograms InstalledProgram[]

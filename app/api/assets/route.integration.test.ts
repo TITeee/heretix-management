@@ -153,6 +153,27 @@ describe("POST /api/assets — CycloneDX import", () => {
     expect(curl).toMatchObject({ version: "8.0.0", ecosystem: "Alpine:v3.18" })
   })
 
+  it("keeps when the packages were collected, on the first import and on the next", async () => {
+    const bom = (timestamp?: string) => ({
+      bomFormat: "CycloneDX",
+      metadata: { component: { "bom-ref": "root", name: "dated-host", version: "1.0", type: "application" }, ...(timestamp ? { timestamp } : {}) },
+      components: [{ "bom-ref": "a", type: "library", name: "lodash", version: "4.17.21", purl: "pkg:npm/lodash@4.17.21" }],
+    })
+    const load = () => prisma.asset.findUniqueOrThrow({ where: { hostname: "dated-host" } })
+    await POST(postRequest(bom("2026-01-01T00:00:00Z")))
+    expect((await load()).inventoryAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z")
+
+    await POST(postRequest(bom("2026-02-01T00:00:00Z")))
+    expect((await load()).inventoryAt?.toISOString()).toBe("2026-02-01T00:00:00.000Z")
+    // An SBOM without a timestamp replaces the packages, so the earlier time no longer holds.
+    await POST(postRequest(bom()))
+    expect((await load()).inventoryAt).toBeNull()
+    // One that is no date is the same, and does not fail the import.
+    await POST(postRequest(bom("2026-02-01T00:00:00Z")))
+    expect((await POST(postRequest(bom("not a date")))).status).toBe(200)
+    expect((await load()).inventoryAt).toBeNull()
+  })
+
   it("reads heretix-cli's heretix:category property for a non-runtime OS package, alongside scope=excluded", async () => {
     const bom = {
       bomFormat: "CycloneDX",

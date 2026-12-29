@@ -301,6 +301,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
         osVersionId: inventory.os?.versionId ?? "unknown",
         osName: inventory.os?.name ?? "Unknown",
         scannedAt: inventory.scannedAt ? new Date(inventory.scannedAt) : null,
+        inventoryAt: inventory.collectedAt ? new Date(inventory.collectedAt) : null,
         sbomTool: inventory.sbomTool ?? null,
       },
     })
@@ -322,6 +323,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       osVersionId: inventory.os?.versionId ?? "unknown",
       osName: inventory.os?.name ?? "Unknown",
       scannedAt: inventory.scannedAt ? new Date(inventory.scannedAt) : null,
+      inventoryAt: inventory.collectedAt ? new Date(inventory.collectedAt) : null,
       sbomTool: inventory.sbomTool ?? null,
       packages: { create: incomingPackages },
       installedPrograms: { createMany: { data: installedPrograms } },

@@ -52,8 +52,16 @@ describe("/api/settings/api-tokens", () => {
     expect(await prisma.auditLog.count({ where: { action: "api_token_created" } })).toBe(1)
   })
 
+  it("creates one for an AI agent, with the read scope alone", async () => {
+    const res = await POST(createRequest({ name: "agent", scopes: ["read"], expiresInDays: 30 }))
+    expect(res.status).toBe(201)
+    expect((await prisma.apiToken.findFirstOrThrow()).scopes).toEqual(["read"])
+  })
+
   it.each([
     [{ scopes: ["import"], expiresInDays: 30 }, "name is required"],
+    [{ name: "ci", scopes: ["read", "write"], expiresInDays: 30 }, "scopes"],
+    [{ name: "ci", scopes: "read", expiresInDays: 30 }, "scopes"],
     [{ name: "ci", scopes: [], expiresInDays: 30 }, "scopes"],
     [{ name: "ci", scopes: ["admin"], expiresInDays: 30 }, "scopes"],
     [{ name: "ci", scopes: ["import"] }, "expiresInDays"],

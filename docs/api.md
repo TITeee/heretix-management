@@ -1,9 +1,9 @@
 # API reference
 
-The console's own routes under `/api`. All of them need a signed-in session, except the two that also accept an access token (marked below). heretix-api's search API is a separate service: see [heretix-api's docs](https://github.com/TITeee/heretix-api/blob/main/docs/api.md).
+The console's own routes under `/api`. All of them need a signed-in session, except those that also accept an access token (marked below), one of which, `/api/mcp`, takes nothing else. heretix-api's search API is a separate service: see [heretix-api's docs](https://github.com/TITeee/heretix-api/blob/main/docs/api.md).
 
 - **Session**: the console's sign-in cookie. Requests without one get a 401 with `{"error": ...}`; opened as a link in a browser, they are redirected to `/login`. Endpoints marked *admin* also need the Admin role.
-- **Access token**: `Authorization: Bearer <token>`, created in **Settings → Access Tokens** with the `import`, `scan` and/or `remediate` scope ([importing-assets.md](importing-assets.md#uploading-from-ci)).
+- **Access token**: `Authorization: Bearer <token>`, created in **Settings → Access Tokens** with the `import`, `scan`, `remediate` and/or `read` scope ([importing-assets.md](importing-assets.md#uploading-from-ci)).
 - **Errors** are JSON `{ "error": "..." }`. A missing record is `404`, a unique-constraint conflict (e.g. a hostname already in use) `409`.
 
 ## Assets
@@ -29,6 +29,7 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | POST | `/api/assets/[id]/remediation/accept` | Accept no-fix alerts, named by `{ "alertIds": [...], "memo": "..." }` or by a whole no-fix group, `{ "groupKey": "deferred", "memo": "..." }` (the group's `key` from the plan; `""` for no fix status given). Sets each open/in-progress alert of this asset with no fixed version to Ignored (Accepted risk) and reopens it once a fix exists; other ids are skipped. Returns `{ accepted, skipped }`. Audited |
 | GET | `/api/remediation/plan?hostname=<name>` | The host's OS updates as data, for `heretix-cli remediate`: per step the package manager, the packages to upgrade and what is installed, the version each must reach, the findings (total, KEV, worst severity; and the asset's open total and KEV count), whether a reboot or which services and processes need a restart, and counts of what a host cannot take as an OS update. No command in it. A host only: an image gets 400. Records `remediation_plan_fetched` in the audit log. **Token**: `remediate` scope |
 | POST | `/api/remediation/runs` | `heretix-cli remediate` reports what it applied on a host: `{ "schema": 1, "hostname", "run", "cliVersion", "result", "exitCode", "steps": [{ "sourcePackage", "status", "result", "findings": { "total", "kev" } }], "alerts": { "before": { "open", "kev" }, "after" }, "restart": { "services", "processes" }, "reboot" }` (at most 64 KB; other fields are ignored). Only a summary: no command output. Recorded as one `remediation_applied` line in the audit log, marked as reported by heretix-cli; nothing else changes. A host only: an image gets 400, an unknown hostname 404. Returns 201. **Token**: `remediate` scope |
+| POST | `/api/mcp` | The read-only MCP server, for an AI agent ([mcp.md](mcp.md)): JSON-RPC over MCP's streamable HTTP, with the tools `list_assets`, `search_alerts`, `get_alert`, `search_packages` and `get_remediation_plan`. At most 64 KB a request and 60 tool calls a minute per token. Records `mcp_tool_called` in the audit log. A token only: a session gets 401, another site's page 403. **Token**: `read` scope |
 
 ## Alerts
 

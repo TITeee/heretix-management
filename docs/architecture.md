@@ -33,7 +33,7 @@ heretix-management/
 
 ## Request flow
 
-`proxy.ts` redirects a page request without a session to `/login`. A request to `/api/*` gets a 401 instead, except a link that was clicked (an export), which leads to `/login` too: a script that follows the redirect would read the login page's 200 as success. The only exception is a `Bearer` request to the two token routes (`POST /api/assets`, `POST /api/assets/[id]/scan`), which authenticate the token themselves (`lib/api-auth.ts`).
+`proxy.ts` redirects a page request without a session to `/login`. A request to `/api/*` gets a 401 instead, except a link that was clicked (an export), which leads to `/login` too: a script that follows the redirect would read the login page's 200 as success. The only exception is a `Bearer` request to the token routes (`API_TOKEN_ROUTES` in `lib/auth.config.ts`), which authenticate the token themselves (`lib/api-auth.ts`).
 
 Route handlers are thin: they check the session, parse the request, and call into `lib/`. Each is wrapped in `withApiErrorHandling` (`lib/api-handler.ts`), which turns Prisma's "not found" and "unique constraint" errors into `404` / `409` and anything else into a JSON `500`.
 
@@ -58,6 +58,7 @@ Route handlers are thin: they check the session, parse the request, and call int
 | `lib/retention.ts` | How long the audit log and the scan history are kept, and the daily purge |
 | `lib/url-guard.ts` | SSRF guard for user-supplied outbound URLs (Slack, heretix-api, Anthropic) |
 | `lib/api-token.ts`, `lib/api-auth.ts`, `lib/audit.ts` | Access tokens, token authentication, writing the audit log |
+| `lib/mcp/` | The read-only MCP server (`POST /api/mcp`): its tools, which run the queries of the console's pages, the SLA as they give it, the limit on calls ([mcp.md](mcp.md)) |
 | `lib/software-query.ts`, `lib/software-list.ts` | The Software page: its URL parameters, and one filtered page of every asset's packages and installed programs |
 | `lib/audit-query.ts`, `lib/audit-list.ts`, `lib/audit-actions.ts`, `lib/audit-export.ts` | The Audit Log page: its URL parameters, one filtered page (or every row, in batches) from the database, the action labels, the Excel and JSON export |
 

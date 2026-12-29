@@ -34,6 +34,7 @@ const SCOPES = [
   { value: "import", help: "Import an inventory / SBOM (POST /api/assets)." },
   { value: "scan", help: "Run a scan (POST /api/assets/[id]/scan, or ?scan=true on import)." },
   { value: "remediate", help: "Read an asset's OS updates as data and record what was applied, for heretix-cli remediate." },
+  { value: "read", help: "Let an AI agent read every asset, alert, package and plan over MCP (POST /api/mcp, Beta). It cannot change anything." },
 ]
 const LIFETIMES = ["30", "90", "180", "365"]
 
@@ -142,7 +143,7 @@ export function ApiTokensTab() {
           <CardTitle>Create Access Token</CardTitle>
           <CardDescription>
             For automation such as CI uploading SBOMs. A token can only call the endpoints its scopes allow.
-            It cannot sign in to the console or reach alerts, users, or settings.
+            It cannot sign in to the console or reach users or settings, and only the read scope reaches alerts.
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -28,7 +28,7 @@ It keeps what each of your assets has installed, finds the vulnerabilities in it
 - **Services**: for a host collected by heretix-cli, which services run the vulnerable code, and which need a restart after an upgrade
 - **Prioritization**: CISA KEV, EPSS, SLA due dates, the distro's own rating and fix status
 - **Dependency graph**: what depends on a vulnerable package
-- **And**: VEX *(Beta)*, Excel / JSON export, Slack, tags, users and an audit log, uploads from CI with an access token
+- **And**: VEX *(Beta)*, Excel / JSON export, Slack, tags, users and an audit log, uploads from CI with an access token, a read-only MCP server for your AI agent *(Beta)*
 
 ## Requirements
 
@@ -107,6 +107,7 @@ git pull && docker compose up --build -d   # update; migrations run on start
 | [docs/alerts.md](docs/alerts.md) | Scanning, alerts, severity and SLA, Remediation, Services, VEX, notifications |
 | [docs/operations.md](docs/operations.md) | Setup without Docker, environment variables, upgrading, backup and restore, scheduled jobs, troubleshooting |
 | [docs/tls-proxy.md](docs/tls-proxy.md) | Serving the console over HTTPS |
+| [docs/mcp.md](docs/mcp.md) | Letting your AI agent read alerts, packages and plans over MCP (Beta) |
 | [docs/api.md](docs/api.md) | `/api/*` endpoint reference |
 | [docs/architecture.md](docs/architecture.md) | Code layout and where the main logic lives |
 

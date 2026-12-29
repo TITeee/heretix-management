@@ -27,6 +27,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   alerts_exported: "Alerts Exported",
   remediation_plan_exported: "Remediation Plan Exported",
   remediation_plan_fetched: "Remediation Plan Fetched",
+  mcp_tool_called: "MCP Tool Called",
   remediation_applied: "Remediation Applied",
   api_token_created: "Token Created",
   api_token_revoked: "Token Revoked",
