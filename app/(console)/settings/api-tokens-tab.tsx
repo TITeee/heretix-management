@@ -1,10 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Copy, Check, Ban, Trash2 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { sendChange } from "@/lib/api-client"
+import { copyInput } from "@/lib/copy-input"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -57,7 +58,8 @@ export function ApiTokensTab() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState("")
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<"copied" | "failed" | null>(null)
+  const tokenInput = useRef<HTMLInputElement>(null)
   const [revokeTarget, setRevokeTarget] = useState<ApiToken | null>(null)
   const [revoking, setRevoking] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ApiToken | null>(null)
@@ -89,7 +91,7 @@ export function ApiTokensTab() {
       const data = await res.json()
       if (!res.ok) { setError(data.error ?? "Failed to create token."); return }
       setCreated({ name: data.name, token: data.token })
-      setCopied(false)
+      setCopyState(null)
       setName("")
       await load()
     } finally {
@@ -120,9 +122,8 @@ export function ApiTokensTab() {
   }
 
   async function handleCopy() {
-    if (!created) return
-    await navigator.clipboard.writeText(created.token)
-    setCopied(true)
+    if (!tokenInput.current) return
+    setCopyState(await copyInput(tokenInput.current) ? "copied" : "failed")
   }
 
   if (forbidden) {
@@ -205,11 +206,14 @@ export function ApiTokensTab() {
                 Copy it now. It is not stored and cannot be shown again.
               </p>
               <div className="flex gap-2">
-                <Input readOnly value={created.token} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
-                <Button type="button" variant="outline" onClick={handleCopy}>
-                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <Input ref={tokenInput} readOnly aria-label="Access token" value={created.token} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+                <Button type="button" variant="outline" onClick={handleCopy} aria-label="Copy token">
+                  {copyState === "copied" ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
+              {copyState === "failed" && (
+                <p role="alert" className="text-xs text-destructive">The browser did not allow the copy. The token is selected: press Ctrl+C (Cmd+C on a Mac).</p>
+              )}
             </div>
           )}
         </CardContent>
