@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger"
 import { getAlertSeverityTier } from "@/lib/severity"
 import type { SourceStatus } from "@/lib/heretix-api"
 import { parseCountUnit, type CountUnit } from "@/lib/count-unit"
+import type { RunReport } from "@/lib/remediation-run"
 
 export type AlertSummary = {
   packageName: string
@@ -27,6 +28,14 @@ export type AlertSummary = {
  */
 function slackText(s: string): string {
   return s.replace(/[\s\x00-\x1f\x7f]+/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+/**
+ * A name a host reported, as code: Slack makes a link of plain text that looks like a domain
+ * ("evil.com" is a valid process name), but not inside a code span.
+ */
+function slackCode(s: string): string {
+  return `\`${slackText(s).replace(/`/g, "'")}\``
 }
 
 type TriggerType = "detected" | "severity_changed" | "kev_added" | "fix_available" | "scan_held" | "reopened"
@@ -102,6 +111,17 @@ export function logSlackFailure(message: string, err: unknown, data: object = {}
   logger.warn("Slack notification not sent", { message, ...data, error: err instanceof Error ? err.message : String(err) })
 }
 
+/** Settings → Notifications → Target Assets. */
+function passesTagFilter(cfg: Record<string, string>, assetTagIds: string[]): boolean {
+  if (cfg.SLACK_FILTER_TYPE !== "tag") return true
+  try {
+    const wanted: unknown = JSON.parse(cfg.SLACK_TAG_IDS ?? "[]")
+    return Array.isArray(wanted) && assetTagIds.some((id) => wanted.includes(id))
+  } catch {
+    return false
+  }
+}
+
 async function sendAlertNotice(params: AlertNotice): Promise<void> {
   const { assetName, assetTagIds, triggerType, alerts } = params
 
@@ -113,13 +133,7 @@ async function sendAlertNotice(params: AlertNotice): Promise<void> {
   if (cfg.SLACK_ENABLED !== "true") return
   if (!cfg.SLACK_WEBHOOK_URL) return
 
-  // Tag filter
-  if (cfg.SLACK_FILTER_TYPE === "tag") {
-    let tagIds: string[] = []
-    try { tagIds = JSON.parse(cfg.SLACK_TAG_IDS ?? "[]") } catch { return }
-    const hasMatch = assetTagIds.some((id) => tagIds.includes(id))
-    if (!hasMatch) return
-  }
+  if (!passesTagFilter(cfg, assetTagIds)) return
 
   // Severity filter (kev_added and scan_held bypass it: a held scan is about the
   // scan's data, whatever the severity of the alerts it kept open)
@@ -365,5 +379,124 @@ export async function notifySlackSourceChanges(changes: { failing: SourceStatus[
   const url = await slackWebhookUrl()
   if (!url) return false
   await postToSlack(url, buildSourceChangesMessage(changes))
+  return true
+}
+
+/** The Slack settings, or null when it is off. */
+async function slackConfig(): Promise<Record<string, string> | null> {
+  const settings = await prisma.setting.findMany({ where: { key: { startsWith: "SLACK_" } } })
+  const cfg = Object.fromEntries(settings.map((s) => [s.key, s.value]))
+  return cfg.SLACK_ENABLED === "true" && cfg.SLACK_WEBHOOK_URL ? cfg : null
+}
+
+const day = (d: Date) => d.toISOString().slice(0, 10)
+const minute = (d: Date) => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`
+
+/** Up to MAX_LISTED names a host reported, "`a`, `b` (+3)". */
+function codeList(names: string[]): string {
+  return names.slice(0, MAX_LISTED).map(slackCode).join(", ") + (names.length > MAX_LISTED ? ` (+${names.length - MAX_LISTED})` : "")
+}
+
+/**
+ * What heretix-cli remediate says it applied on a host. It is the host's own account, which the
+ * headline says: heretix-management did not see it happen.
+ */
+export function buildRunMessage(assetName: string, r: RunReport, tags: string[] = [], now = new Date()): string {
+  const of = (ok: (s: RunReport["steps"][number]) => boolean) => r.steps.filter(ok).map((s) => s.sourcePackage)
+  const applied = (result: string) => of((s) => s.status === "applied" && s.result === result)
+  const fixed = applied("fixed")
+  const updated = applied("updated")
+  const failed = of((s) => s.status === "failed")
+  const notFixed = of((s) => s.status === "applied" && s.result !== "fixed" && s.result !== "updated")
+  const bad = failed.length + notFixed.length > 0
+
+  const lines = [`${bad ? "⚠️" : "🛠️"} *${slackText(assetName)}* reports that it applied updates${bad ? ", not all with success" : ""}`]
+  const tagsLine = tagLine(tags)
+  if (tagsLine) lines.push(tagsLine.trimEnd())
+  lines.push("")
+  if (fixed.length) lines.push(`✅ Fixed: ${codeList(fixed)}`)
+  if (updated.length) lines.push(`✅ Updated: ${codeList(updated)}`)
+  if (notFixed.length) lines.push(`❌ Not fixed: ${codeList(notFixed)}`)
+  if (failed.length) lines.push(`❌ Failed: ${codeList(failed)}`)
+  const { before, after } = r.alerts
+  if (after) lines.push(`Open findings: ${before.open} → ${after.open} (KEV ${before.kev} → ${after.kev})`)
+
+  const restart = [...r.restart.services, ...r.restart.processes]
+  if (r.reboot || restart.length) {
+    lines.push("", "*To do* (the old code keeps running until then):")
+    if (r.reboot) lines.push("🔄 Reboot the host")
+    if (restart.length) lines.push(`🔄 Restart ${codeList(restart)}`)
+  }
+  if (bad) lines.push("", "The log is on the host, in `/var/log/heretix-cli`.")
+  lines.push("", now.toISOString())
+  return lines.join("\n")
+}
+
+/** Never throws. The severity filter does not apply: this is about what was done, not about an alert. */
+export async function notifySlackRun(asset: { name: string; tagIds: string[] }, report: RunReport): Promise<void> {
+  try {
+    if (!report.steps.some((s) => s.status === "applied" || s.status === "failed")) return
+    const cfg = await slackConfig()
+    if (!cfg || !passesTagFilter(cfg, asset.tagIds)) return
+    const tags = asset.tagIds.length > 0
+      ? await prisma.tag.findMany({ where: { id: { in: asset.tagIds } }, select: { name: true }, orderBy: { name: "asc" } })
+      : []
+    await postToSlack(cfg.SLACK_WEBHOOK_URL, buildRunMessage(asset.name, report, tags.map((t) => t.name)))
+  } catch (err) {
+    logSlackFailure("updates applied", err, { asset: asset.name })
+  }
+}
+
+export type SilentHost = { id: string; name: string; hostname: string; lastReport: Date; tagIds: string[] }
+
+export function buildSilentHostsMessage(hosts: SilentHost[], now = new Date()): string {
+  const lines = hosts.slice(0, MAX_LISTED).map((h) => {
+    const host = h.hostname === h.name ? "" : ` (${slackCode(h.hostname)})`
+    return `• *${slackText(h.name)}*${host}: last report ${minute(h.lastReport)}`
+  })
+  if (hosts.length > lines.length) lines.push(`…and ${hosts.length - lines.length} more`)
+  return [
+    `🔇 *${hosts.length} host(s) stopped reporting*`,
+    "",
+    ...lines,
+    "",
+    "They are set up to report every night, and nothing has come for two days: new vulnerable packages on them go unseen, and updates may not be applied. `sudo heretix-cli schedule status` on the host shows the last run. For a host that is gone, delete the asset.",
+    now.toISOString(),
+  ].join("\n")
+}
+
+/** The ids of the hosts announced: none when Slack is off, and not those the tag filter leaves out. Throws when Slack refused the message. */
+export async function notifySlackSilentHosts(hosts: SilentHost[]): Promise<string[]> {
+  const cfg = await slackConfig()
+  if (!cfg) return []
+  const wanted = hosts.filter((h) => passesTagFilter(cfg, h.tagIds))
+  if (wanted.length === 0) return []
+  await postToSlack(cfg.SLACK_WEBHOOK_URL, buildSilentHostsMessage(wanted))
+  return wanted.map((h) => h.id)
+}
+
+export type ExpiringToken = { name: string; scopes: string[]; expiresAt: Date; lastUsedAt: Date | null }
+
+export function buildTokensMessage(tokens: ExpiringToken[], now = new Date()): string {
+  const lines = tokens.slice(0, MAX_LISTED).map((t) => {
+    const used = t.lastUsedAt ? `last used ${day(t.lastUsedAt)}` : "never used"
+    return `• *${slackText(t.name)}* (${t.scopes.map(slackText).join(", ")}): expires ${day(t.expiresAt)}, ${used}`
+  })
+  if (tokens.length > lines.length) lines.push(`…and ${tokens.length - lines.length} more`)
+  return [
+    `🔑 *${tokens.length} access token(s) expire within 14 days*`,
+    "",
+    ...lines,
+    "",
+    "What uses them stops working then. Create new ones under Settings → Access Tokens, and give them to the hosts (`heretix-cli schedule on`) and CI jobs that use the old ones.",
+    now.toISOString(),
+  ].join("\n")
+}
+
+/** Whether the message was sent: false when Slack is off. Throws when Slack refused it. */
+export async function notifySlackTokensExpiring(tokens: ExpiringToken[], now = new Date()): Promise<boolean> {
+  const url = await slackWebhookUrl()
+  if (!url) return false
+  await postToSlack(url, buildTokensMessage(tokens, now))
   return true
 }

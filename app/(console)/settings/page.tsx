@@ -505,7 +505,7 @@ export default function SettingsPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">Only notify for alerts at or above this severity. KEV alerts always notify.</p>
+                  <p className="text-xs text-muted-foreground">Only notify for alerts at or above this severity. KEV alerts always notify, and so do updates applied by heretix-cli, hosts that stopped reporting and tokens about to expire.</p>
                 </div>
 
                 <div className="space-y-2">

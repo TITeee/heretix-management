@@ -34,6 +34,7 @@ export type CycloneDXBom = {
   metadata?: {
     component?: { "bom-ref"?: string; name?: string; version?: string; type?: string; purl?: string }
     timestamp?: string
+    properties?: { name: string; value: string }[]
     // CycloneDX <1.5 (heretix-cli): a flat array. 1.5+ (Syft, Trivy, cdxgen): wrapped in `components`.
     tools?: CycloneDXTool[] | { components?: CycloneDXTool[] }
   }
@@ -306,6 +307,12 @@ function inUseOf(c: CycloneDXComponent): boolean | null {
   return v === "true" ? true : v === "false" ? false : null
 }
 
+/** heretix-cli's heretix:scheduled on the SBOM itself: the host reports every night (heretix-cli schedule). */
+function isScheduled(bom: CycloneDXBom): boolean {
+  const props: unknown = bom.metadata?.properties
+  return Array.isArray(props) && props.some((p) => p?.name === "heretix:scheduled" && p.value === "true")
+}
+
 /** The SBOM's timestamp, or null when it has none or one that is no date the database can hold. */
 function collectionTime(timestamp: unknown): string | null {
   if (typeof timestamp !== "string") return null
@@ -464,6 +471,7 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     collectedAt,
     os: { id: osId, versionId: osVersionId, name: osName },
     sbomTool: extractSbomTool(bom),
+    scheduled: type === "host" && isScheduled(bom),
     packages,
     installedPrograms: installedProgramsOf(components),
   }

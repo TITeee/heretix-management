@@ -4,11 +4,18 @@ import { authenticate } from "@/lib/api-auth"
 import { auditIdentity } from "@/lib/api-token"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
+import { notifySlackRun } from "@/lib/slack"
 import { parseRunReport, runDetail, RUN_REPORT_MAX_BYTES } from "@/lib/remediation-run"
 
 /**
+ * Runs of one asset announced on Slack within an hour. A host runs once a night; more is a person
+ * at work on it, or a stolen token that would flood the channel. The audit log has every run.
+ */
+const MAX_NOTICES_PER_HOUR = 5
+
+/**
  * heretix-cli remediate reports here what it applied on a host (lib/remediation-run.ts). Recorded
- * as one audit log line, `remediation_applied`; nothing else changes: the new versions arrive with
+ * as one audit log line, `remediation_applied`, and announced on Slack; nothing else changes: the new versions arrive with
  * the upload the cli makes after an apply. Needs a token with the `remediate` scope (or a session).
  */
 export const POST = withApiErrorHandling("remediation.runs", async (req: NextRequest) => {
@@ -21,7 +28,7 @@ export const POST = withApiErrorHandling("remediation.runs", async (req: NextReq
 
   const asset = await prisma.asset.findUnique({
     where: { hostname: report.hostname },
-    select: { name: true, hostname: true, assetType: true },
+    select: { name: true, hostname: true, assetType: true, assetTags: { select: { tagId: true } } },
   })
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
   if (asset.assetType === "docker_image") {
@@ -31,13 +38,19 @@ export const POST = withApiErrorHandling("remediation.runs", async (req: NextReq
   // Written directly, not through createAuditLog: that one swallows a failed write so the action it
   // records goes on, but here the record is the whole point. A failure is a 500 (withApiErrorHandling),
   // so the cli says it could not record the run instead of thinking it did.
+  const target = asset.name || asset.hostname
   await prisma.auditLog.create({
     data: {
       ...auditIdentity(authResult.actor),
       action: "remediation_applied",
-      target: asset.name || asset.hostname,
+      target,
       detail: runDetail(report),
     },
   })
+  const recent = await prisma.auditLog.count({
+    where: { action: "remediation_applied", target, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+  })
+  // Not waited for: the host has nothing to do with whether Slack takes the message.
+  if (recent <= MAX_NOTICES_PER_HOUR) void notifySlackRun({ name: target, tagIds: asset.assetTags.map((t) => t.tagId) }, report)
   return NextResponse.json({ recorded: true }, { status: 201 })
 })

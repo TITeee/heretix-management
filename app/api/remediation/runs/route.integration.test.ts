@@ -4,10 +4,13 @@ import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { auth } from "@/lib/auth"
 import { generateApiToken, hashApiToken } from "@/lib/api-token"
+import { notifySlackRun } from "@/lib/slack"
 import { POST } from "./route"
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn().mockResolvedValue(null) }))
+vi.mock("@/lib/slack", () => ({ notifySlackRun: vi.fn() }))
 const mockedAuth = vi.mocked(auth)
+const slack = vi.mocked(notifySlackRun)
 
 const DAY = 24 * 60 * 60 * 1000
 async function token(scopes: string[], opts: { revoked?: boolean } = {}) {
@@ -41,6 +44,7 @@ describe("POST /api/remediation/runs", () => {
   beforeEach(async () => {
     await resetDb()
     mockedAuth.mockResolvedValue(null as never)
+    slack.mockReset()
     await prisma.asset.create({ data: { name: "Web 01", hostname: "web-01", assetType: "host", osId: "rhel", osVersionId: "9", osName: "RHEL 9" } })
   })
 
@@ -99,5 +103,23 @@ describe("POST /api/remediation/runs", () => {
     expect((await POST(request({ ...report, hostname: "app:1.0" }, t))).status).toBe(400)
     expect((await POST(request({ ...report, pad: "x".repeat(70 * 1024) }, t))).status).toBe(413)
     expect(await prisma.auditLog.count({ where: { action: "remediation_applied" } })).toBe(0)
+  })
+
+  it("announces a run on Slack, and not a refused one", async () => {
+    const t = await token(["remediate"])
+    await POST(request({ ...report, hostname: "nope" }, t))
+    await POST(request(report, await token(["import"])))
+    expect(slack).not.toHaveBeenCalled()
+    await POST(request(report, t))
+    expect(slack).toHaveBeenCalledTimes(1)
+    expect(slack.mock.calls[0][0]).toEqual({ name: "Web 01", tagIds: [] })
+  })
+
+  // What a stolen token could do to the channel.
+  it("stops announcing an asset's runs after five in an hour, and still records them", async () => {
+    const t = await token(["remediate"])
+    for (let i = 0; i < 8; i++) expect((await POST(request(report, t))).status).toBe(201)
+    expect(slack).toHaveBeenCalledTimes(5)
+    expect(await prisma.auditLog.count({ where: { action: "remediation_applied" } })).toBe(8)
   })
 })

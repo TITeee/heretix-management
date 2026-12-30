@@ -9,6 +9,7 @@ import { isDemoMode } from "@/lib/demo-mode"
 import { logSlackFailure, notifySlackRefreshFailed, notifySlackScanFailures, notifySlackScanNotRun } from "@/lib/slack"
 import { purgeHistory } from "@/lib/retention"
 import { checkSourceStatus } from "@/lib/source-status"
+import { runHostWatch } from "@/lib/host-watch"
 
 export function startScheduler() {
   // Nothing survived the restart that brought us here, so any job still marked
@@ -90,6 +91,15 @@ export function startScheduler() {
 
   schedule(sourceCheckSchedule, checkSources)
   checkSources()
+
+  // Hourly and not configurable: its gaps are how it tells that this server was down (lib/host-watch.ts).
+  const watchHosts = () => {
+    runHostWatch().catch((err) => {
+      logger.error("scheduler: runHostWatch failed", { error: err instanceof Error ? err.message : String(err) })
+    })
+  }
+  schedule("35 * * * *", watchHosts)
+  watchHosts()
 
   logger.info("scheduler started", { refreshSchedule, scanSchedule, purgeSchedule, sourceCheckSchedule })
 }
