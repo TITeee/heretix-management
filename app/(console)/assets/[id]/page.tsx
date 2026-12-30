@@ -16,7 +16,7 @@ import { ScanButton } from "./scan-button"
 import { silentBefore } from "@/lib/host-watch"
 import { SCHEDULE_NOTES, scheduleState } from "@/lib/host-schedule"
 import { ScheduleBadge } from "@/components/assets/schedule-badge"
-import { restartKinds, restartState, nameList, RESTART_UNKNOWN_NOTE } from "@/lib/host-restart"
+import { restartKinds, restartState, nameList, RESTART_UNKNOWN_NOTES } from "@/lib/host-restart"
 import { RestartBadges } from "@/components/assets/restart-badge"
 import { getScanStatuses } from "@/lib/scan-status"
 import { ImportVexButton } from "./import-vex-button"
@@ -107,7 +107,7 @@ export default async function AssetDetailPage({
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
   const schedule = scheduleState(asset, await silentBefore())
 
-  const restart = restartState(asset, asset.packages)
+  const restart = restartState(asset, asset.packages, { stopped: schedule === "stopped" })
 
   const openAlerts = await prisma.alert.count({
     where: { assetId: id, status: { in: ["open", "in_progress"] } },
@@ -373,7 +373,7 @@ export default async function AssetDetailPage({
                     {asset.inventoryAt && <span className="text-xs text-muted-foreground">as of {new Date(asset.inventoryAt).toLocaleString()}</span>}
                   </div>
                   <div className="space-y-1 break-words text-xs text-muted-foreground">
-                    {!restart.known && <p>{RESTART_UNKNOWN_NOTE}</p>}
+                    {restart.unknown && <p>{RESTART_UNKNOWN_NOTES[restart.unknown]}</p>}
                     {restart.reboot && <p>Kernel: {restart.reboot.running} runs, {restart.reboot.installed} is installed</p>}
                     {restart.services.length > 0 && <p>Services: {nameList(restart.services)}</p>}
                     {restart.processes.length > 0 && <p>Processes outside a service: {nameList(restart.processes)}</p>}

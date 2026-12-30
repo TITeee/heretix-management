@@ -7,8 +7,12 @@ import { isLinuxHost, type HostKind } from "@/lib/host-schedule"
  * resolved once the new version is installed, so nothing else on those pages says this.
  */
 export type RestartState = {
-  /** The SBOM has runtime facts. Without them nothing can be said, which is not "none needed". */
-  known: boolean
+  /**
+   * Why nothing can be said, which is not "none needed"; null when something can. "facts": the SBOM
+   * has no runtime facts. "stale": it says none is needed, but the host has stopped reporting. What
+   * does need a restart is shown either way.
+   */
+  unknown: "facts" | "stale" | null
   /** A newer kernel is installed than the one that runs. */
   reboot: { running: string; installed: string } | null
   /** Systemd units, and processes outside one, that run a replaced file. Sorted. */
@@ -56,13 +60,15 @@ function pendingReboot(packages: RestartPackage[]): RestartState["reboot"] {
 }
 
 /** Null for an asset this does not apply to: an image, an appliance registered by hand, a Windows Server. */
-export function restartState(host: HostKind, packages: RestartPackage[], known = packages.some((p) => p.inUse !== null)): RestartState | null {
+export function restartState(host: HostKind, packages: RestartPackage[], { stopped = false, known = packages.some((p) => p.inUse !== null) } = {}): RestartState | null {
   if (!isLinuxHost(host)) return null
   const waiting = packages.filter((p) => p.needsRestart)
   const names = [...new Set(waiting.flatMap((p) => p.restartNeededBy))].sort()
+  const reboot = pendingReboot(packages)
+  const needed = waiting.length > 0 || reboot !== null
   return {
-    known: known || waiting.length > 0,
-    reboot: pendingReboot(packages),
+    unknown: needed ? null : !known ? "facts" : stopped ? "stale" : null,
+    reboot,
     services: names.filter((n) => n.endsWith(".service")),
     processes: names.filter((n) => !n.endsWith(".service")),
     unnamed: waiting.some((p) => p.restartNeededBy.length === 0),
@@ -80,7 +86,7 @@ export const RESTART_LABELS: Record<RestartKind, string> = {
 /** What the filter matches and the order goes by; empty when nothing is needed or it does not apply. */
 export function restartKinds(state: RestartState | null): RestartKind[] {
   if (!state) return []
-  if (!state.known) return ["unknown"]
+  if (state.unknown) return ["unknown"]
   const kinds: RestartKind[] = []
   if (state.reboot) kinds.push("reboot")
   if (state.services.length + state.processes.length > 0 || state.unnamed) kinds.push("services")
@@ -90,7 +96,7 @@ export function restartKinds(state: RestartState | null): RestartKind[] {
 /** For sorting: a reboot first, then the most services, then unknown, then nothing to do. */
 export function restartRank(state: RestartState | null): number {
   if (!state) return 0
-  if (!state.known) return 1
+  if (state.unknown) return 1
   const waiting = state.services.length + state.processes.length + (state.unnamed ? 1 : 0)
   if (waiting === 0 && !state.reboot) return 0
   return 2 + waiting + (state.reboot ? 1_000_000 : 0)
@@ -111,4 +117,7 @@ export function nameList(names: string[]): string {
   return names.length > MAX_NAMES ? `${shown} and ${names.length - MAX_NAMES} more` : shown
 }
 
-export const RESTART_UNKNOWN_NOTE = "The last SBOM does not say what the running processes use. heretix-cli collects it when it runs on the host as root."
+export const RESTART_UNKNOWN_NOTES: Record<NonNullable<RestartState["unknown"]>, string> = {
+  facts: "The last SBOM does not say what the running processes use. heretix-cli collects it when it runs on the host as root.",
+  stale: "None was needed at the last report, but the host has stopped reporting.",
+}

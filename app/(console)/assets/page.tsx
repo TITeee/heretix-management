@@ -51,7 +51,7 @@ async function getAssets(unit: CountUnit) {
   // The last scan that completed, from the scan jobs: Asset.scannedAt is also set by an inventory import.
   const scanStatuses = await getScanStatuses()
   const silent = await silentBefore()
-  const restarts = await restartStates(assets)
+  const restarts = await restartStates(assets.map((a) => ({ ...a, schedule: scheduleState(a, silent) })))
 
   return assets.map((a) => ({
     ...a,

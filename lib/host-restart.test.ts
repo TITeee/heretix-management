@@ -29,7 +29,7 @@ describe("services", () => {
 
   it("counts each once and keeps processes outside a service apart", () => {
     const s = restartState(host, [ssl, libc])!
-    expect(s).toMatchObject({ known: true, reboot: null, services: ["nginx.service", "ssh.service"], processes: ["bash", "systemd"] })
+    expect(s).toMatchObject({ unknown: null, reboot: null, services: ["nginx.service", "ssh.service"], processes: ["bash", "systemd"] })
     expect(waitingLabel(s)).toBe("2 services")
     expect(restartKinds(s)).toEqual(["services"])
     expect(waitingLabel(restartState(host, [{ ...libc, restartNeededBy: ["systemd"] }])!)).toBe("1 process")
@@ -45,6 +45,15 @@ describe("services", () => {
 it("tells unknown from nothing needed", () => {
   expect(restartKinds(restartState(host, [pkg("bash", "5")]))).toEqual(["unknown"])
   expect(restartKinds(restartState(host, [pkg("bash", "5", { inUse: true })]))).toEqual([])
+})
+
+it("does not say that none is needed for a host that stopped reporting, and keeps what is", () => {
+  const stopped = { stopped: true }
+  expect(restartState(host, [pkg("bash", "5", { inUse: true })], stopped)).toMatchObject({ unknown: "stale" })
+  expect(restartKinds(restartState(host, [pkg("bash", "5", { inUse: true })], stopped))).toEqual(["unknown"])
+  expect(restartState(host, [pkg("bash", "5")], stopped)).toMatchObject({ unknown: "facts" })
+  expect(restartKinds(restartState(host, [rpm("1", true), rpm("2", false)], stopped))).toEqual(["reboot"])
+  expect(restartKinds(restartState(host, [pkg("a", "1", { needsRestart: true })], stopped))).toEqual(["services"])
 })
 
 it.each([

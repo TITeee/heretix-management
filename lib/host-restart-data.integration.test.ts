@@ -22,12 +22,18 @@ describe("restartStates", () => {
     const unknown = await host("unknown", [pkg("bash", "5.1.8")])
     const image = await host("image", kernels, { assetType: "docker_image" })
 
-    const states = await restartStates([reboot, services, fine, unknown, image])
-    const none = { known: true, reboot: null, services: [], processes: [], unnamed: false }
+    const silent = await host("silent", [pkg("bash", "5.1.8", { inUse: true })])
+
+    const states = await restartStates([
+      ...[reboot, services, fine, unknown, image].map((a) => ({ ...a, schedule: "off" as const })),
+      { ...silent, schedule: "stopped" },
+    ])
+    const none = { unknown: null, reboot: null, services: [], processes: [], unnamed: false }
     expect(states.get(reboot.id)).toEqual({ ...none, reboot: { running: "5.14.0-70.1.el9", installed: "5.14.0-687.1.el9_8" } })
     expect(states.get(services.id)).toEqual({ ...none, services: ["sshd.service"], processes: ["systemd"] })
     expect(states.get(fine.id)).toEqual(none)
-    expect(states.get(unknown.id)).toEqual({ ...none, known: false })
+    expect(states.get(unknown.id)).toEqual({ ...none, unknown: "facts" })
+    expect(states.get(silent.id)).toEqual({ ...none, unknown: "stale" })
     expect(states.get(image.id)).toBeNull()
   })
 })

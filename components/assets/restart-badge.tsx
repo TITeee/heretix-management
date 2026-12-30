@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge"
-import { nameList, RESTART_LABELS, RESTART_UNKNOWN_NOTE, waitingLabel, type RestartState } from "@/lib/host-restart"
+import { nameList, RESTART_LABELS, RESTART_UNKNOWN_NOTES, waitingLabel, type RestartState } from "@/lib/host-restart"
 
 const AMBER = "border-amber-300 text-amber-800 dark:border-amber-700 dark:text-amber-300"
 
@@ -7,7 +7,7 @@ const AMBER = "border-amber-300 text-amber-800 dark:border-amber-700 dark:text-a
 export function RestartBadges({ state, asOf }: { state: RestartState | null; asOf: Date | null }) {
   if (!state) return null
   const when = asOf ? `\nAs of ${new Date(asOf).toLocaleString("en-US")}` : ""
-  if (!state.known) return <span className="text-xs text-muted-foreground" title={RESTART_UNKNOWN_NOTE + when}>{RESTART_LABELS.unknown}</span>
+  if (state.unknown) return <span className="text-xs text-muted-foreground" title={RESTART_UNKNOWN_NOTES[state.unknown] + when}>{RESTART_LABELS.unknown}</span>
   const waiting = waitingLabel(state)
   const names = [
     state.services.length > 0 ? `Services: ${nameList(state.services)}` : "",

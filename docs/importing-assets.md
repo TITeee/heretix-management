@@ -178,7 +178,7 @@ The Assets page shows it in the **Schedule** column, which can be filtered, and 
 |---|---|
 | Reboot | A newer kernel is installed than the one that runs |
 | 3 services, 1 process | These still run a replaced file of an updated package; the tooltip and the asset page name them |
-| Unknown | The SBOM has no runtime facts: another scanner, `--process-info=off`, or an older heretix-cli |
+| Unknown | The SBOM has no runtime facts: another scanner, `--process-info=off`, or an older heretix-cli. Or none was needed at the last report, but the host has since stopped reporting (Schedule is Stopped) |
 | (empty) | Nothing needs a restart, or it does not apply: an image, an appliance registered by hand, a Windows Server |
 
 It is as of the last SBOM: after a restart it stays until the next upload. **Reboot** compares kernels of one flavor (`generic`, `aws`, `cloud-amd64`), and a host kept on an older kernel on purpose shows it too. A kernel replaced under the same package name (a Debian 12 point update) and Oracle Linux's `kernel-uek` are not seen.
