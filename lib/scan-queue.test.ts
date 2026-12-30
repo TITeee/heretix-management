@@ -70,6 +70,19 @@ describe("createLimiter with keys", () => {
   })
 })
 
+describe("stateOf", () => {
+  it("says whether a key waits, runs or neither, and waiting when it does both", async () => {
+    const limiter = createLimiter(1)
+    const a = limiter.run(tick, "a")
+    const b = limiter.run(tick, "b")
+    expect([limiter.stateOf("a"), limiter.stateOf("b"), limiter.stateOf("c")]).toEqual(["running", "waiting", null])
+    const again = limiter.run(tick, "a")
+    expect(limiter.stateOf("a")).toBe("waiting")
+    await Promise.all([a, b, again])
+    expect(limiter.stateOf("a")).toBeNull()
+  })
+})
+
 describe("scanQueue", () => {
   afterEach(() => {
     delete (globalThis as unknown as Record<symbol, unknown>)[Symbol.for("heretix.scanQueue")]

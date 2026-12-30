@@ -11,11 +11,12 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/assets` | List assets (`?search=` on name/hostname, `?limit=`) |
-| POST | `/api/assets` | Create or update an asset from a CycloneDX SBOM (incremental import; anything but a CycloneDX SBOM, such as the old heretix-cli `inventory.json`, gets a 400). `name` sets the display name, which a re-import without one keeps; `hostname` (body, or `?hostname=` for a raw SBOM body) overrides the file's hostname; `dryRun: true` previews the match; `?scan=true` scans after importing. **Token**: `import` scope (plus `scan` for `?scan=true`) |
-| POST | `/api/assets/import-csv` | Register assets and Advisory packages from parsed CSV rows; `commit: false` previews |
+| POST | `/api/assets` | Create or update an asset from a CycloneDX SBOM (incremental import; anything but a CycloneDX SBOM, such as the old heretix-cli `inventory.json`, gets a 400). `name` sets the display name, which a re-import without one keeps; `hostname` (body, or `?hostname=` for a raw SBOM body) overrides the file's hostname; `dryRun: true` previews the match; the asset is scanned in the background after importing (`scan: { "queued": true }`, or `scan: { "paused": true, "message" }` while automatic scans are paused), and `?scan=true` waits for that scan and returns its counts. **Token**: `import` scope (plus `scan` for `?scan=true`) |
+| POST | `/api/assets/import-csv` | Register assets and Advisory packages from parsed CSV rows; `commit: false` previews. The imported assets are then scanned in the background |
 | GET | `/api/assets/[id]` | Asset detail |
 | PATCH | `/api/assets/[id]` | Update `name`, `hostname` (unique), and `assetType` (manually registered assets). OS fields come from imports and are not editable. Audited |
 | DELETE | `/api/assets/[id]` | Delete an asset |
+| GET | `/api/assets/[id]/scan` | Whether a scan of the asset is under way: `{ "state": "waiting" \| "running" \| null }` |
 | POST | `/api/assets/[id]/scan` | Scan the asset. Returns `{ newAlerts, resolvedAlerts, heldAlerts }`; `heldAlerts` counts alerts the scan kept open because too many would have been resolved at once. **Token**: `scan` scope |
 | POST | `/api/assets/[id]/tags` | Add and remove the asset's tags: `{ "add": [tagIds], "remove": [tagIds] }` (either may be omitted). `add` takes asset tags only |
 | POST | `/api/assets/[id]/packages` | Add a manual package |

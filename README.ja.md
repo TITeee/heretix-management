@@ -11,7 +11,7 @@ heretix-management は、**[heretix](https://titeee.github.io/heretix-web/)** �
 各アセットに入っているソフトウェアを管理し、その脆弱性を見つけて、対応までを 1 か所で進められます。
 
 1. **取り込み**: サーバーやコンテナイメージの SBOM を取り込みます。ネットワーク機器は、手入力か CSV で登録します。
-2. **スキャン**: すべてのパッケージを heretix-api と照合し、該当するものをアラートにします。スキャンは、手動での実行、CI からのアップロード後、3 時間ごとの定期実行で動き、該当しなくなったアラートは自動で閉じます。
+2. **スキャン**: すべてのパッケージを heretix-api と照合し、該当するものをアラートにします。スキャンは、インポートの直後、手動での実行、3 時間ごとの定期実行で動き、該当しなくなったアラートは自動で閉じます。
 3. **対応**: アラートごとに、実際に悪用されているか（CISA KEV）、悪用される可能性（EPSS）、修正バージョン、回避策を確認できます。重要な資産やインターネットに公開している資産にはタグを付けておけば、急ぐべきものを見分けられます。
 
 ![heretix-management の構成: heretix-cli、Trivy、Syft、cdxgen の SBOM と、手動または CSV で登録したネットワーク機器を heretix-management に取り込みます。heretix-management はインベントリとアラートを保持し、heretix-api を検索して定期的にスキャンし、結果を運用チームに表示します](docs/overview.ja.svg)
@@ -88,7 +88,7 @@ Generated password (shown only now; change it on the Users page): <24 文字>
    syft myapp:1.0 -o cyclonedx-json=sbom.json                              # または Syft
    ```
 
-3. **Assets → Import SBOM** で取り込み、作成されたアセットで **Run Scan** を押します。
+3. **Assets → Import SBOM** で取り込みます。直後に自動でスキャンされ、終わるとアセットの画面が更新されます。
 
 heretix-api にデータがない製品は検出されません。ディストロのパッケージを検出するにはそのディストロのデータが、ネットワーク機器を検出するにはそのベンダーのアドバイザリが、heretix-api に取り込まれている必要があります。
 

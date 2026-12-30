@@ -11,7 +11,7 @@ heretix-management is the web console of **[heretix](https://titeee.github.io/he
 It keeps what each of your assets has installed, finds the vulnerabilities in it, and gives your team one place to work through them:
 
 1. **Import** an SBOM of a server or container image, or register a network appliance by hand or by CSV.
-2. **Scan**: every package is checked against heretix-api, and each match becomes an alert. Scans run on demand, after an upload from CI, and every three hours, and close the alerts that no longer apply.
+2. **Scan**: every package is checked against heretix-api, and each match becomes an alert. Scans run after every import, on demand, and every three hours, and close the alerts that no longer apply.
 3. **Fix**: each alert shows whether it is being exploited (CISA KEV), how likely it is to be (EPSS), the fixed version and the workaround. Tag the assets that matter most, or that face the internet, and the urgent alerts stand out.
 
 ![How heretix-management fits in: SBOMs from heretix-cli, Trivy, Syft or cdxgen and network appliances added by hand or CSV are imported into heretix-management, which keeps the inventory and alerts, scans on a schedule by searching heretix-api, and shows the findings to your team](docs/overview.svg)
@@ -88,7 +88,7 @@ Copy it, open your `AUTH_URL`, and sign in. Lost it? See [docs/operations.md](do
    syft myapp:1.0 -o cyclonedx-json=sbom.json                              # or Syft
    ```
 
-3. **Assets → Import SBOM**, then **Run Scan** on the new asset.
+3. **Assets → Import SBOM**. The new asset is scanned right after the import, and its page updates when the scan is done.
 
 Findings appear for what heretix-api has imported: a distro's packages need that distro's data, and appliances their vendor's advisories.
 

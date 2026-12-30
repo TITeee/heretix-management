@@ -17,6 +17,8 @@ import { POST as importVex } from "@/app/api/vex/import/route"
 import { POST as importCsv } from "@/app/api/assets/import-csv/route"
 import { POST as tagAssets } from "@/app/api/tags/[id]/assets/route"
 
+// The scan an import starts has its own test (lib/scan-after-import.integration.test.ts).
+vi.mock("@/lib/scan-after-import", () => ({ queueScanAfterImport: vi.fn().mockResolvedValue({ queued: true }) }))
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 vi.mock("@/lib/slack", () => ({ notifySlackIfNeeded: vi.fn().mockResolvedValue(undefined) }))
 vi.mock("@/lib/heretix-api", async () => ({

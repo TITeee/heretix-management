@@ -253,6 +253,7 @@ export default function ImportCsvPage() {
             <CardTitle className="text-base">Import Complete</CardTitle>
             <CardDescription>
               {summary.create} created, {summary.update} updated, {summary.skip} skipped, {summary.error} failed.
+              {summary.create + summary.update > 0 && " The imported assets are scanned in the background, unless automatic scans are paused."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

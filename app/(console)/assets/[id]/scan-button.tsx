@@ -1,14 +1,33 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { ScanLine } from "lucide-react"
 import { toast } from "sonner"
 
-export function ScanButton({ assetId }: { assetId: string }) {
+const POLL_MS = 2000
+
+/** `state`: the asset's scan as the page was rendered, e.g. one an import started. */
+export function ScanButton({ assetId, state }: { assetId: string; state: "waiting" | "running" | null }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+
+  // A scan started elsewhere: refresh the page as it starts and when it ends.
+  useEffect(() => {
+    if (!state) return
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/assets/${assetId}/scan`)
+        if (res.ok && (await res.json()).state !== state) router.refresh()
+      } catch {
+        // The server may be restarting; ask again.
+      }
+    }, POLL_MS)
+    return () => clearInterval(timer)
+  }, [assetId, state, router])
+
+  const scanning = loading || state !== null
 
   async function handleScan() {
     setLoading(true)
@@ -27,9 +46,9 @@ export function ScanButton({ assetId }: { assetId: string }) {
   }
 
   return (
-    <Button size="sm" onClick={handleScan} disabled={loading} title="Checks this asset against heretix-api and updates its alerts: new findings, resolved ones, and their severity, KEV, CVSS and fixed version.">
+    <Button size="sm" onClick={handleScan} disabled={scanning} title="Checks this asset against heretix-api and updates its alerts: new findings, resolved ones, and their severity, KEV, CVSS and fixed version.">
       <ScanLine className="mr-1 h-4 w-4" />
-      {loading ? "Scanning..." : "Run Scan"}
+      {scanning ? "Scanning..." : "Run Scan"}
     </Button>
   )
 }

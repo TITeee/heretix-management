@@ -338,7 +338,7 @@ function ImportSbomForm() {
                 <p className="text-xs text-muted-foreground">
                   {preview.diff.superseded} of the removed {preview.diff.superseded === 1 ? "version is" : "versions are"} replaced
                   by a newer version of the same package. Their open alerts move to the new version and are
-                  re-checked on the next scan.
+                  re-checked by the scan that follows the import.
                 </p>
               )}
             </div>

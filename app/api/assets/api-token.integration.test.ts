@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach, afterAll, vi } from "vitest"
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
 import { auth } from "@/lib/auth"
 import { batchSearch } from "@/lib/heretix-api"
+import { scanQueue } from "@/lib/scan-queue"
 import { generateApiToken, hashApiToken } from "@/lib/api-token"
 import { GET, POST } from "./route"
 import { POST as SCAN } from "./[id]/scan/route"
@@ -57,6 +58,9 @@ describe("API token authentication", () => {
     await resetDb()
     mockedBatchSearch.mockReset().mockResolvedValue([])
   })
+
+  // An import leaves a scan running in the background; it must not reach the next test's data.
+  afterEach(() => vi.waitFor(() => expect(scanQueue().running + scanQueue().waiting).toBe(0), { timeout: 10_000 }))
 
   afterAll(async () => {
     await prisma.$disconnect()

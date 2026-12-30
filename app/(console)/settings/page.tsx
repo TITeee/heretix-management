@@ -400,7 +400,7 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle>Automatic Scans</CardTitle>
           <CardDescription>
-            Pause the scheduled scan of every asset and the scan after an upload, while heretix-api is being restored or loaded again.
+            Pause the scheduled scan of every asset and the scan after an import, while heretix-api is being restored or loaded again.
             An incomplete heretix-api makes alerts look gone, and a scan would start closing them.
           </CardDescription>
         </CardHeader>

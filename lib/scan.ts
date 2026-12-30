@@ -72,6 +72,11 @@ export function scanAsset(assetId: string): Promise<ScanResult> {
   return scanQueue().run(() => scanAssetNow(assetId), assetId)
 }
 
+/** Like scanAsset, but asks when its turn comes whether to scan at all; null when not. */
+export function runQueuedScan(assetId: string, stillWanted: () => Promise<boolean>): Promise<ScanResult | null> {
+  return scanQueue().run(async () => (await stillWanted()) ? scanAssetNow(assetId) : null, assetId)
+}
+
 async function scanAssetNow(
   assetId: string
 ): Promise<ScanResult> {

@@ -19,6 +19,8 @@ export function scanConcurrency(env: string | undefined = process.env.SCAN_CONCU
 export type Limiter = {
   /** Tasks with the same key never run side by side. */
   run<T>(task: () => Promise<T>, key?: string): Promise<T>
+  /** Whether a task with this key waits its turn or runs. With one running and one waiting: "waiting". */
+  stateOf(key: string): "waiting" | "running" | null
   readonly running: number
   readonly waiting: number
 }
@@ -44,6 +46,10 @@ export function createLimiter(limit: number, onWait?: (waiting: number) => void)
   return {
     get running() { return running },
     get waiting() { return queue.length },
+    stateOf(key) {
+      if (queue.some((w) => w.key === key)) return "waiting"
+      return runningKeys.has(key) ? "running" : null
+    },
     run<T>(task: () => Promise<T>, key?: string): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         const entry = {

@@ -39,6 +39,8 @@ Only a CVE in a role heretix-api can recognise is set aside this way:
 
 These roles cover about 9% of the CVEs heretix-api stores for Windows Server (for a Windows Server 2022 one monthly update behind in October 2026, 123 of its 977 findings); the rest always apply, since they sit in parts every server has. A CVE is set aside only when its role is recognised, so a CVE in a role that is not on this list stays open rather than being hidden by mistake. The full table, with the features each role needs, is in heretix-api's [data-sources.md](https://github.com/TITeee/heretix-api/blob/main/docs/data-sources.md#microsoft-windows-server).
 
+The asset is scanned in the background right after the import, and its page updates when the scan is done. Scans take turns, so after many imports at once some wait for theirs. While [automatic scans are paused](operations.md), the import is saved and not scanned.
+
 To update one particular asset, open it and click **Update from SBOM**. The asset's hostname is then used whatever the file says. Detection never uses vulnerabilities embedded in an SBOM (Trivy's `--scanners vuln`); it always goes through heretix-api.
 
 Some imported packages are kept in the inventory but never scanned, such as development-only dependencies, kernel headers, and libraries the OS package manager installed. Each is labeled with the reason; see [how packages are classified](#reference-how-packages-are-classified).
@@ -67,7 +69,7 @@ Packages are matched by name and ecosystem. Packages added by hand are never com
 | Change | Effect |
 |---|---|
 | New package | Added, and recorded in the asset's Package Change History |
-| Version changed | The package moves to the new version. Its open alerts move with it, keeping their history; the next scan resolves the ones the new version no longer has |
+| Version changed | The package moves to the new version. Its open alerts move with it, keeping their history; the scan after the import resolves the ones the new version no longer has |
 | No longer present | The package is removed. Its open alerts are **not** resolved, so review them by hand |
 
 ### SBOMs from Trivy and Syft
@@ -106,6 +108,8 @@ Packages added by hand carry a `manual` badge and can be edited or deleted.
 | `version` | yes | |
 | `tags` | | Existing asset tag names, separated by `;` |
 
+The imported assets are scanned in the background right after.
+
 Every row is validated first (vendor and product against the Advisory catalog, unknown tags, duplicate rows), and the preview shows what each row will do. Nothing is written until you confirm. An asset whose hostname already exists is skipped unless you choose to add packages to it. At most 500 rows per import.
 
 A row with a new version of a product the asset already has adds a second package; it does not replace the old version. After a firmware update, edit the version on the asset page instead, or remove the old package.
@@ -118,7 +122,7 @@ It is for the moment when a vulnerability or a malicious release is known but no
 
 ## Uploading from CI
 
-A CI job can upload an SBOM and scan it in one request, with an access token instead of a login.
+A CI job can upload an SBOM with an access token instead of a login. The asset is scanned in the background right after the import, or, with `?scan=true`, before the answer, which then has the counts.
 
 1. **Settings → Access Tokens** (admin only): enter a name, scopes, and an expiry (30–365 days), then **Create Token**. The token is shown once; store it as a CI secret.
    - `import`: `POST /api/assets` (upload an SBOM)
@@ -138,7 +142,9 @@ A CI job can upload an SBOM and scan it in one request, with an access token ins
    ```
 
    - `hostname`: the asset to import into, overriding the file's own name. Set a fixed value for a Trivy SBOM, whose name includes the tag.
-   - `scan=true`: scan right after the import (needs both scopes). The response includes `scan: { newAlerts, resolvedAlerts }`. If the scan fails, the response is **502** with the import already saved, so the job fails and can simply be re-run. While automatic scans are paused in Settings, the import is saved and the asset is not scanned: the response is 200/201 with `scan: { paused: true, message }`.
+   - `scan=true`: wait for the scan (needs both scopes). The response includes `scan: { newAlerts, resolvedAlerts }`. If the scan fails, the response is **502** with the import already saved, so the job fails and can simply be re-run. While automatic scans are paused in Settings, the import is saved and the asset is not scanned: the response is 200/201 with `scan: { paused: true, message }`.
+
+   - Without `scan=true` the `import` scope is enough: the response comes at once with `scan: { queued: true }`, and the token learns nothing of what the scan finds. Several imports of one asset in a row share one scan. A scan that fails shows on the asset page.
 
    GitHub Actions:
 

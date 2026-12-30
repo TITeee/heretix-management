@@ -5,6 +5,8 @@ import { resetDb } from "@/lib/test-utils/db"
 import { auth } from "@/lib/auth"
 import { GET, POST } from "./route"
 
+// The scan an import starts has its own test (lib/scan-after-import.integration.test.ts).
+vi.mock("@/lib/scan-after-import", () => ({ queueScanAfterImport: vi.fn().mockResolvedValue({ queued: true }) }))
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { id: "u1", email: "test@example.com", name: "Test User", role: "admin" } }),
 }))

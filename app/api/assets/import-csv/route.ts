@@ -8,6 +8,7 @@ import { withApiErrorHandling } from "@/lib/api-handler"
 import { validateCsvRows, type RawCsvRow, type CsvImportRow } from "@/lib/csv-import"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
 import { demoModeBlocked } from "@/lib/demo-mode"
+import { queueScanAfterImport } from "@/lib/scan-after-import"
 
 type RowStatus = "create" | "update" | "skip" | "error"
 type RowResult = { line: number; hostname: string; status: RowStatus; message?: string }
@@ -154,6 +155,12 @@ export const POST = withApiErrorHandling("assets.importCsv", async (req: NextReq
       action: "asset_bulk_import",
       detail: `rows: ${results.length} (created: ${created}, updated: ${updated}, skipped: ${skipped}, failed: ${failed})`,
     })
+
+    const imported = [...new Set(results.filter((r) => r.status === "create" || r.status === "update").map((r) => r.hostname))]
+    const assets = await prisma.asset.findMany({ where: { hostname: { in: imported } }, select: { id: true, name: true, hostname: true } })
+    for (const asset of assets) {
+      await queueScanAfterImport(asset, { userId: session.user.id, userEmail: session.user.email })
+    }
   }
 
   return NextResponse.json({ results })

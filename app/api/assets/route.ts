@@ -12,6 +12,7 @@ import { withApiErrorHandling } from "@/lib/api-handler"
 import { authenticate } from "@/lib/api-auth"
 import { auditIdentity, type ApiTokenScope } from "@/lib/api-token"
 import { scanAsset } from "@/lib/scan"
+import { queueScanAfterImport, SCAN_PAUSED, scanAuditDetail } from "@/lib/scan-after-import"
 import { importBodyMaxBytes, readJsonBody } from "@/lib/request-body"
 import { demoModeBlocked } from "@/lib/demo-mode"
 import { escapeLike } from "@/lib/like"
@@ -41,8 +42,8 @@ export const GET = withApiErrorHandling("assets.list", async (req: NextRequest) 
 export const POST = withApiErrorHandling("assets.create", async (req: NextRequest) => {
   const blocked = demoModeBlocked()
   if (blocked) return blocked
-  // ?scan=true runs a vulnerability scan right after the import, so a CI job
-  // gets its findings in one request instead of waiting for the next scheduled scan.
+  // Every import is followed by a scan in the background. ?scan=true waits for it
+  // instead, so a CI job gets its findings in the answer.
   const scanAfterImport = req.nextUrl.searchParams.get("scan") === "true"
   const requiredScopes: ApiTokenScope[] = scanAfterImport ? ["import", "scan"] : ["import"]
   const authResult = await authenticate(req, requiredScopes)
@@ -342,22 +343,22 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
   })
   return withScan(asset, 201)
 
-  // Responds with the import result, running the requested scan first. A scan
-  // failure (heretix-api unreachable, say) is a 502 so a CI job fails, even
-  // though the import itself is committed — re-running the job is safe, since
+  // Responds with the import result: at once, with the scan queued, or with ?scan=true
+  // once the scan has run. If that one fails (heretix-api unreachable, say) it is a 502,
+  // so a CI job fails, even though the import itself is committed — re-running the job is safe, since
   // re-importing the same inventory changes nothing.
   async function withScan<T extends { id: string; name: string; hostname: string }>(result: T, status: number) {
-    if (!scanAfterImport) return NextResponse.json(result, { status })
+    if (!scanAfterImport) return NextResponse.json({ ...result, scan: await queueScanAfterImport(result, audit) }, { status })
     // The import stands; the scan waits for the pause to be lifted, and the answer says so.
     if (await areAutoScansPaused()) {
-      return NextResponse.json({ ...result, scan: { paused: true, message: "Automatic scans are paused in heretix-management's Settings, so this asset was not scanned." } }, { status })
+      return NextResponse.json({ ...result, scan: SCAN_PAUSED }, { status })
     }
     try {
       const { newAlerts, resolvedAlerts, heldAlerts, cutPackages } = await scanAsset(result.id)
       await createAuditLog({
         ...audit,
         action: "asset_scanned", target: result.name || result.hostname,
-        detail: `new alerts: ${newAlerts}, resolved: ${resolvedAlerts}${heldAlerts ? `, held: ${heldAlerts}` : ""}${cutPackages ? `, packages cut: ${cutPackages}` : ""}`,
+        detail: scanAuditDetail({ newAlerts, resolvedAlerts, heldAlerts, cutPackages }),
       })
       return NextResponse.json({ ...result, scan: { newAlerts, resolvedAlerts, heldAlerts, cutPackages } }, { status })
     } catch (err) {

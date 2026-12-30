@@ -38,7 +38,7 @@ export default async function ConsoleLayout({
         )}
         {scansPaused && !isDemoMode() && (
           <div className="border-b border-amber-400 bg-amber-50 px-6 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
-            Automatic scans are paused: the scheduled scan and scans after an upload do not run. Scans started by hand still run.{" "}
+            Automatic scans are paused: the scheduled scan and scans after an import do not run. Scans started by hand still run.{" "}
             {dbUser?.role === "admin"
               ? <Link href="/settings" className="underline">Resume in Settings</Link>
               : "An admin can resume them in Settings."}

@@ -19,6 +19,7 @@ import { ScheduleBadge } from "@/components/assets/schedule-badge"
 import { restartKinds, restartState, nameList, RESTART_UNKNOWN_NOTES } from "@/lib/host-restart"
 import { RestartBadges } from "@/components/assets/restart-badge"
 import { getScanStatuses } from "@/lib/scan-status"
+import { scanQueue } from "@/lib/scan-queue"
 import { ImportVexButton } from "./import-vex-button"
 import { EditAssetDialog } from "./edit-asset-dialog"
 import { DeleteAssetButton } from "./delete-asset-button"
@@ -104,6 +105,7 @@ export default async function AssetDetailPage({
     },
   })
   if (!asset) notFound()
+  const scanState = scanQueue().stateOf(asset.id)
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
   const schedule = scheduleState(asset, await silentBefore())
 
@@ -267,7 +269,7 @@ export default async function AssetDetailPage({
           </a>
           <ImportVexButton assetId={id} />
           <OpenAlertsButton assetId={id} binary={openAlerts} source={sourceSummary.total} more={cutPackages.length > 0} />
-          <ScanButton assetId={id} />
+          <ScanButton assetId={id} state={scanState} />
         </div>
       </div>
 
@@ -336,6 +338,11 @@ export default async function AssetDetailPage({
             </div>
           </CardHeader>
           <CardContent className="text-sm">
+            {scanState && (
+              <p className="mb-1 text-xs text-muted-foreground">
+                {scanState === "running" ? "Scanning now." : "Waiting for its turn to be scanned."} This page updates when it is done.
+              </p>
+            )}
             {scanStatus?.lastSuccessAt ? new Date(scanStatus.lastSuccessAt).toLocaleString() : "Not scanned yet"}
             {scanStatus?.lastAttempt?.failed && (
               <p className="mt-1 text-xs text-destructive">
