@@ -1,7 +1,14 @@
 /** What a host does by itself every night (heretix-cli schedule), as the Assets pages show it. */
 export type ScheduleState = "report" | "kev" | "stopped" | "off" | "none"
 
-type Host = { assetType: string; osId: string; osName: string; scheduledSeenAt: Date | null; scheduledApply: string | null }
+export type HostKind = { assetType: string; osId: string; osName: string }
+
+/** Where heretix-cli runs and reads the processes: not an image, an appliance registered by hand or a Windows Server. */
+export function isLinuxHost(a: HostKind): boolean {
+  return a.assetType === "host" && a.osId !== "manual" && !/windows/i.test(a.osName)
+}
+
+type Host = HostKind & { scheduledSeenAt: Date | null; scheduledApply: string | null }
 
 /**
  * `silentBefore` is the time since when a host must have reported (lib/host-watch.ts), null when
@@ -13,7 +20,7 @@ export function scheduleState(a: Host, silentBefore: Date | null): ScheduleState
     if (silentBefore && a.scheduledSeenAt < silentBefore) return "stopped"
     return a.scheduledApply === "kev" ? "kev" : "report"
   }
-  return a.assetType !== "host" || a.osId === "manual" || /windows/i.test(a.osName) ? "none" : "off"
+  return isLinuxHost(a) ? "off" : "none"
 }
 
 export const SCHEDULE_LABELS: Record<Exclude<ScheduleState, "none">, string> = {

@@ -14,8 +14,10 @@ import { EditTagsPopover } from "./edit-tags-popover"
 import Link from "next/link"
 import { ScanButton } from "./scan-button"
 import { silentBefore } from "@/lib/host-watch"
-import { scheduleState } from "@/lib/host-schedule"
+import { SCHEDULE_NOTES, scheduleState } from "@/lib/host-schedule"
 import { ScheduleBadge } from "@/components/assets/schedule-badge"
+import { restartKinds, restartState, nameList, RESTART_UNKNOWN_NOTE } from "@/lib/host-restart"
+import { RestartBadges } from "@/components/assets/restart-badge"
 import { getScanStatuses } from "@/lib/scan-status"
 import { ImportVexButton } from "./import-vex-button"
 import { EditAssetDialog } from "./edit-asset-dialog"
@@ -104,6 +106,8 @@ export default async function AssetDetailPage({
   if (!asset) notFound()
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
   const schedule = scheduleState(asset, await silentBefore())
+
+  const restart = restartState(asset, asset.packages)
 
   const openAlerts = await prisma.alert.count({
     where: { assetId: id, status: { in: ["open", "in_progress"] } },
@@ -322,12 +326,6 @@ export default async function AssetDetailPage({
           </CardHeader>
           <CardContent className="text-sm">
             {asset.sbomTool ?? "Unknown"}
-            {schedule !== "none" && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                Schedule: <ScheduleBadge state={schedule} lastReport={asset.scheduledSeenAt} />
-                {asset.scheduledSeenAt && <span>last report {new Date(asset.scheduledSeenAt).toLocaleString()}</span>}
-              </div>
-            )}
           </CardContent>
         </Card>
         <Card>
@@ -348,6 +346,43 @@ export default async function AssetDetailPage({
             )}
           </CardContent>
         </Card>
+        {/* What the host itself does and waits for. Not for an image, a manual asset or a Windows Server. */}
+        {(schedule !== "none" || restart) && (
+          <Card className="col-span-full">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">Host status</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4 text-sm md:grid-cols-2">
+              {schedule !== "none" && (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Schedule</span>
+                    <ScheduleBadge state={schedule} lastReport={asset.scheduledSeenAt} />
+                    {asset.scheduledSeenAt && <span className="text-xs text-muted-foreground">last report {new Date(asset.scheduledSeenAt).toLocaleString()}</span>}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{SCHEDULE_NOTES[schedule]}</p>
+                </div>
+              )}
+              {restart && (
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Restart</span>
+                    {restartKinds(restart).length > 0
+                      ? <RestartBadges state={restart} asOf={asset.inventoryAt} />
+                      : <span className="text-xs text-muted-foreground">None needed</span>}
+                    {asset.inventoryAt && <span className="text-xs text-muted-foreground">as of {new Date(asset.inventoryAt).toLocaleString()}</span>}
+                  </div>
+                  <div className="space-y-1 break-words text-xs text-muted-foreground">
+                    {!restart.known && <p>{RESTART_UNKNOWN_NOTE}</p>}
+                    {restart.reboot && <p>Kernel: {restart.reboot.running} runs, {restart.reboot.installed} is installed</p>}
+                    {restart.services.length > 0 && <p>Services: {nameList(restart.services)}</p>}
+                    {restart.processes.length > 0 && <p>Processes outside a service: {nameList(restart.processes)}</p>}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {noDataEcosystems.length > 0 && (

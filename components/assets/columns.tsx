@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge"
 import { DeleteAssetDialog } from "@/components/assets/delete-asset-dialog"
 import { useRouter } from "next/navigation"
 import { ScheduleBadge } from "@/components/assets/schedule-badge"
+import { RestartBadges } from "@/components/assets/restart-badge"
+import { restartRank, type RestartState } from "@/lib/host-restart"
 import type { ScheduleState } from "@/lib/host-schedule"
 
 function DeleteButton({ assetId, assetName }: { assetId: string; assetName: string }) {
@@ -39,6 +41,9 @@ export type AssetRow = {
   /** Whether the host reports by itself every night (heretix-cli schedule), and when it last did. */
   schedule: ScheduleState
   scheduledSeenAt: Date | null
+  /** What still runs old code; null for an asset it does not apply to. From the SBOM collected at inventoryAt. */
+  restart: RestartState | null
+  inventoryAt: Date | null
   _count: { packages: number; alerts: number }
   openAlerts: { critical: number; high: number; medium: number; low: number; na: number }
   tags: { id: string; name: string; color: string | null; isDefault?: boolean }[]
@@ -119,6 +124,18 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
     // What needs attention first, then what runs by itself.
     sortingFn: (a, b) => SCHEDULE_ORDER.indexOf(a.original.schedule) - SCHEDULE_ORDER.indexOf(b.original.schedule),
     cell: ({ row }) => <ScheduleBadge state={row.original.schedule} lastReport={row.original.scheduledSeenAt} />,
+  },
+  {
+    id: "restart",
+    accessorFn: (row) => restartRank(row.restart),
+    // What needs one first on the first click.
+    sortDescFirst: true,
+    header: ({ column }) => (
+      <Button variant="ghost" size="sm" onClick={() => column.toggleSorting()} title="What still runs the old code of an updated package, or an old kernel, as of the last SBOM">
+        Restart <ArrowUpDown className="ml-1 h-3 w-3" />
+      </Button>
+    ),
+    cell: ({ row }) => <RestartBadges state={row.original.restart} asOf={row.original.inventoryAt} />,
   },
   {
     id: "tags",

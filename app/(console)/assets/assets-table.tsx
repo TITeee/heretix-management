@@ -7,6 +7,7 @@ import { DataTableFacetedFilter } from "@/components/data-table/data-table-facet
 import { Button } from "@/components/ui/button"
 import { X } from "lucide-react"
 import { SCHEDULE_LABELS } from "@/lib/host-schedule"
+import { RESTART_LABELS, restartKinds } from "@/lib/host-restart"
 import { assetColumns, type AssetRow } from "@/components/assets/columns"
 
 const TYPE_OPTIONS = [
@@ -16,10 +17,13 @@ const TYPE_OPTIONS = [
 
 const SCHEDULE_OPTIONS = Object.entries(SCHEDULE_LABELS).map(([value, label]) => ({ value, label }))
 
+const RESTART_OPTIONS = Object.entries(RESTART_LABELS).map(([value, label]) => ({ value, label }))
+
 export function AssetsTable({ data }: { data: AssetRow[] }) {
   const router = useRouter()
   const [typeFilter, setTypeFilter] = useState<Set<string>>(new Set())
   const [scheduleFilter, setScheduleFilter] = useState<Set<string>>(new Set())
+  const [restartFilter, setRestartFilter] = useState<Set<string>>(new Set())
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set())
   const [licenseFilter, setLicenseFilter] = useState<Set<string>>(new Set())
 
@@ -39,14 +43,15 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
     data.filter(a => {
       if (typeFilter.size > 0 && !typeFilter.has(a.assetType)) return false
       if (scheduleFilter.size > 0 && !scheduleFilter.has(a.schedule)) return false
+      if (restartFilter.size > 0 && !restartKinds(a.restart).some(k => restartFilter.has(k))) return false
       if (tagFilter.size > 0 && !a.tags.some(t => tagFilter.has(t.id))) return false
       if (licenseFilter.size > 0 && !a.licenses.some(l => licenseFilter.has(l))) return false
       return true
     }),
-    [data, typeFilter, scheduleFilter, tagFilter, licenseFilter]
+    [data, typeFilter, scheduleFilter, restartFilter, tagFilter, licenseFilter]
   )
 
-  const hasFilter = typeFilter.size > 0 || scheduleFilter.size > 0 || tagFilter.size > 0 || licenseFilter.size > 0
+  const hasFilter = typeFilter.size > 0 || scheduleFilter.size > 0 || restartFilter.size > 0 || tagFilter.size > 0 || licenseFilter.size > 0
 
   return (
     <div className="space-y-3">
@@ -64,6 +69,12 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
           onSelectedChange={setScheduleFilter}
         />
         <DataTableFacetedFilter
+          title="Restart"
+          options={RESTART_OPTIONS}
+          selected={restartFilter}
+          onSelectedChange={setRestartFilter}
+        />
+        <DataTableFacetedFilter
           title="Tags"
           options={tagOptions}
           selected={tagFilter}
@@ -77,7 +88,7 @@ export function AssetsTable({ data }: { data: AssetRow[] }) {
           searchable
         />
         {hasFilter && (
-          <Button variant="ghost" size="sm" onClick={() => { setTypeFilter(new Set()); setScheduleFilter(new Set()); setTagFilter(new Set()); setLicenseFilter(new Set()) }}>
+          <Button variant="ghost" size="sm" onClick={() => { setTypeFilter(new Set()); setScheduleFilter(new Set()); setRestartFilter(new Set()); setTagFilter(new Set()); setLicenseFilter(new Set()) }}>
             Reset <X className="ml-1 size-4" />
           </Button>
         )}

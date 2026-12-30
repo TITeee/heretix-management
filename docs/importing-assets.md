@@ -162,7 +162,7 @@ Details of what the importer reads from an SBOM. You don't need them for everyda
 
 **A host that reports every night.** An SBOM with the property `heretix:scheduled` = `true` in `metadata.properties` comes from a host set up with `heretix-cli schedule`. heretix-management then tells you on Slack when nothing has come from it for two days ([alerts.md](alerts.md#notifications-and-ai-insight)). The last imported SBOM decides: one without the property ends it.
 
-The Assets page shows it in the **Schedule** column, which can be filtered, and the asset page under **Scanner**:
+The Assets page shows it in the **Schedule** column, which can be filtered, and the asset page under **Host status**:
 
 | Schedule | Meaning |
 |---|---|
@@ -171,6 +171,17 @@ The Assets page shows it in the **Schedule** column, which can be filtered, and 
 | Stopped | Set up to report, but nothing has come for two days |
 | Off | A host that does not report by itself |
 | (empty) | Cannot have a schedule: an image, an appliance registered by hand, a Windows Server |
+
+**What a host has to restart.** An alert is resolved once the fixed version is installed, but a program that was running keeps the old code until it is restarted. The **Restart** column of the Assets page, which can be filtered and sorted, and the asset page under **Host status** say so, from the runtime facts above:
+
+| Restart | Meaning |
+|---|---|
+| Reboot | A newer kernel is installed than the one that runs |
+| 3 services, 1 process | These still run a replaced file of an updated package; the tooltip and the asset page name them |
+| Unknown | The SBOM has no runtime facts: another scanner, `--process-info=off`, or an older heretix-cli |
+| (empty) | Nothing needs a restart, or it does not apply: an image, an appliance registered by hand, a Windows Server |
+
+It is as of the last SBOM: after a restart it stays until the next upload. **Reboot** compares kernels of one flavor (`generic`, `aws`, `cloud-amd64`), and a host kept on an older kernel on purpose shows it too. A kernel replaced under the same package name (a Debian 12 point update) and Oracle Linux's `kernel-uek` are not seen.
 
 **Searching packages.** The asset page's Packages tab has two search boxes: **Search packages** matches the package name, and **Version** matches the installed version (a part is enough, so `1.24` finds `1.24.0`). They combine with each other and with the filters beside them.
 
