@@ -5,7 +5,7 @@ import { resetDb } from "@/lib/test-utils/db"
 vi.mock("@/lib/slack", () => ({ notifySlackSilentHosts: vi.fn(), notifySlackTokensExpiring: vi.fn() }))
 
 import { notifySlackSilentHosts, notifySlackTokensExpiring, type SilentHost } from "@/lib/slack"
-import { HOST_WATCH_KEY, checkExpiringTokens, checkSilentHosts, runHostWatch } from "@/lib/host-watch"
+import { HOST_WATCH_KEY, checkExpiringTokens, checkSilentHosts, runHostWatch, silentBefore } from "@/lib/host-watch"
 
 const silentSlack = vi.mocked(notifySlackSilentHosts)
 const tokenSlack = vi.mocked(notifySlackTokensExpiring)
@@ -85,6 +85,17 @@ describe("checkSilentHosts", () => {
     })
     await checkSilentHosts(now)
     expect((await prisma.asset.findUniqueOrThrow({ where: { id: web.id } })).silentNotifiedAt).toBeNull()
+  })
+})
+
+describe("silentBefore, for the Assets page", () => {
+  it("judges as the notice does, and changes nothing", async () => {
+    expect(await silentBefore(now)).toBeNull()
+    expect(await prisma.setting.count()).toBe(0)
+    await up(ago(26), ago(1))
+    expect(await silentBefore(now)).toEqual(ago(50))
+    // No check for more than three hours: this server was down, or its scheduler is.
+    expect(await silentBefore(new Date(now.getTime() + 3 * HOUR))).toBeNull()
   })
 })
 

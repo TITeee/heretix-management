@@ -162,6 +162,16 @@ Details of what the importer reads from an SBOM. You don't need them for everyda
 
 **A host that reports every night.** An SBOM with the property `heretix:scheduled` = `true` in `metadata.properties` comes from a host set up with `heretix-cli schedule`. heretix-management then tells you on Slack when nothing has come from it for two days ([alerts.md](alerts.md#notifications-and-ai-insight)). The last imported SBOM decides: one without the property ends it.
 
+The Assets page shows it in the **Schedule** column, which can be filtered, and the asset page under **Scanner**:
+
+| Schedule | Meaning |
+|---|---|
+| On | Reports every night |
+| On, KEV updates | Reports every night and applies the updates that fix known exploited vulnerabilities (`--apply kev`; the SBOM has `heretix:scheduled-apply` = `kev`) |
+| Stopped | Set up to report, but nothing has come for two days |
+| Off | A host that does not report by itself |
+| (empty) | Cannot have a schedule: an image, an appliance registered by hand, a Windows Server |
+
 **Searching packages.** The asset page's Packages tab has two search boxes: **Search packages** matches the package name, and **Version** matches the installed version (a part is enough, so `1.24` finds `1.24.0`). They combine with each other and with the filters beside them.
 
 **Inactive kernels.** A host keeps its previous kernels after an update, and only the one it booted runs. heretix-cli (0.8.0 and later) marks the running kernel's packages (`kernel`, `kernel-core`, `kernel-modules`, `kernel-modules-core`, `kernel-modules-extra`; dpkg `linux-image-*` and `linux-modules-*`) "in use" and every other installed kernel's "not in use". A scan leaves those other kernels out, as an **Inactive kernel** on the Packages tab (Scope column and filter), and resolves their alerts with the reason "installed kernel that is not the running one"; without it each kernel CVE would be raised once per installed kernel. Nothing is left out unless the SBOM names a running kernel, so another scanner's SBOM, an older heretix-cli and an image are scanned as before. A kernel that was installed but not yet booted is left out the same way (the running one is what a scan reports). When the host boots another kernel and its SBOM is imported, the scan reopens the alerts of the one now running. On by default; Settings → Vulnerability API → **Inactive Kernels** switches it off, and the next scan of every asset reads the setting again.

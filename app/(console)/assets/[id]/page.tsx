@@ -13,6 +13,9 @@ import { TagBadge } from "@/components/tags/tag-badge"
 import { EditTagsPopover } from "./edit-tags-popover"
 import Link from "next/link"
 import { ScanButton } from "./scan-button"
+import { silentBefore } from "@/lib/host-watch"
+import { scheduleState } from "@/lib/host-schedule"
+import { ScheduleBadge } from "@/components/assets/schedule-badge"
 import { getScanStatuses } from "@/lib/scan-status"
 import { ImportVexButton } from "./import-vex-button"
 import { EditAssetDialog } from "./edit-asset-dialog"
@@ -100,6 +103,7 @@ export default async function AssetDetailPage({
   })
   if (!asset) notFound()
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
+  const schedule = scheduleState(asset, await silentBefore())
 
   const openAlerts = await prisma.alert.count({
     where: { assetId: id, status: { in: ["open", "in_progress"] } },
@@ -318,6 +322,12 @@ export default async function AssetDetailPage({
           </CardHeader>
           <CardContent className="text-sm">
             {asset.sbomTool ?? "Unknown"}
+            {schedule !== "none" && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                Schedule: <ScheduleBadge state={schedule} lastReport={asset.scheduledSeenAt} />
+                {asset.scheduledSeenAt && <span>last report {new Date(asset.scheduledSeenAt).toLocaleString()}</span>}
+              </div>
+            )}
           </CardContent>
         </Card>
         <Card>

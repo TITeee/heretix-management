@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db"
 import { emptySeverityCounts } from "@/lib/severity"
 import { activeSeverityByAsset } from "@/lib/dashboard-data"
 import { getScanStatuses } from "@/lib/scan-status"
+import { silentBefore } from "@/lib/host-watch"
+import { scheduleState } from "@/lib/host-schedule"
 import { AssetsTable } from "./assets-table"
 import { RescanAllButton } from "./rescan-all-button"
 import { Button } from "@/components/ui/button"
@@ -47,11 +49,13 @@ async function getAssets(unit: CountUnit) {
 
   // The last scan that completed, from the scan jobs: Asset.scannedAt is also set by an inventory import.
   const scanStatuses = await getScanStatuses()
+  const silent = await silentBefore()
 
   return assets.map((a) => ({
     ...a,
     scannedAt: scanStatuses.get(a.id)?.lastSuccessAt ?? null,
     scanFailed: scanStatuses.get(a.id)?.lastAttempt?.failed ?? false,
+    schedule: scheduleState(a, silent),
     openAlerts: openMap.get(a.id) ?? emptySeverityCounts(),
     tags: a.assetTags.map(at => at.tag),
     licenses: licenseMap.get(a.id) ?? [],

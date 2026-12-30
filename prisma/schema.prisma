@@ -40,6 +40,8 @@ model Asset {
   // When a host that reports by itself every night (heretix-cli schedule) last did, by this
   // server's clock. Null for any other asset: the last imported SBOM decides.
   scheduledSeenAt  DateTime?
+  // "kev" when it also applies the updates that fix known exploited vulnerabilities.
+  scheduledApply   String?
   // When its silence was announced on Slack (lib/host-watch.ts). An import clears it.
   silentNotifiedAt DateTime?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools

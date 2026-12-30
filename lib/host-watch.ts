@@ -24,24 +24,37 @@ export const TOKEN_NOTICE_MS = 14 * DAY
 
 export const HOST_WATCH_KEY = "HOST_WATCH_STATE"
 
-/** Since when heretix-management has been up, by the times of its own checks. */
-async function upSince(now: Date): Promise<Date> {
+/** Since when heretix-management has been up, by the times of its own checks; null when they do not say. */
+async function upSince(now: Date): Promise<Date | null> {
   const row = await prisma.setting.findUnique({ where: { key: HOST_WATCH_KEY } })
-  let since = now
   try {
     const kept = JSON.parse(row?.value ?? "") as { upSince: string; checkedAt: string }
     const gap = now.getTime() - Date.parse(kept.checkedAt)
-    if (gap >= 0 && gap <= DOWN_AFTER_MS && !Number.isNaN(Date.parse(kept.upSince))) since = new Date(kept.upSince)
-  } catch { /* the first check, or a value that is not ours: start over */ }
+    if (gap >= 0 && gap <= DOWN_AFTER_MS && !Number.isNaN(Date.parse(kept.upSince))) return new Date(kept.upSince)
+  } catch { /* the first check, or a value that is not ours */ }
+  return null
+}
+
+/**
+ * A scheduled host that last reported before this has gone silent; null when none can be judged,
+ * because heretix-management has not been up for long enough.
+ */
+export async function silentBefore(now: Date = new Date()): Promise<Date | null> {
+  const since = await upSince(now)
+  return since && now.getTime() - since.getTime() >= GRACE_AFTER_DOWNTIME_MS ? new Date(now.getTime() - SILENT_AFTER_MS) : null
+}
+
+async function recordCheck(now: Date): Promise<void> {
+  const since = (await upSince(now)) ?? now
   const value = JSON.stringify({ upSince: since.toISOString(), checkedAt: now.toISOString() })
   await prisma.setting.upsert({ where: { key: HOST_WATCH_KEY }, create: { key: HOST_WATCH_KEY, value }, update: { value } })
-  return since
 }
 
 export async function checkSilentHosts(now: Date = new Date()): Promise<void> {
-  const since = await upSince(now)
-  if (now.getTime() - since.getTime() < GRACE_AFTER_DOWNTIME_MS) return
-  const silent = { scheduledSeenAt: { lt: new Date(now.getTime() - SILENT_AFTER_MS) }, silentNotifiedAt: null }
+  await recordCheck(now)
+  const before = await silentBefore(now)
+  if (!before) return
+  const silent = { scheduledSeenAt: { lt: before }, silentNotifiedAt: null }
   const hosts = await prisma.asset.findMany({
     where: silent,
     select: { id: true, name: true, hostname: true, scheduledSeenAt: true, assetTags: { select: { tagId: true } } },

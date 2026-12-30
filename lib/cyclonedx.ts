@@ -307,10 +307,12 @@ function inUseOf(c: CycloneDXComponent): boolean | null {
   return v === "true" ? true : v === "false" ? false : null
 }
 
-/** heretix-cli's heretix:scheduled on the SBOM itself: the host reports every night (heretix-cli schedule). */
-function isScheduled(bom: CycloneDXBom): boolean {
+/** heretix-cli's heretix:scheduled on the SBOM itself: the host reports every night (heretix-cli schedule), and whether it applies updates too. */
+function scheduleOf(bom: CycloneDXBom): { apply: "kev" | null } | null {
   const props: unknown = bom.metadata?.properties
-  return Array.isArray(props) && props.some((p) => p?.name === "heretix:scheduled" && p.value === "true")
+  const has = (name: string, value: string) => Array.isArray(props) && props.some((p) => p?.name === name && p.value === value)
+  if (!has("heretix:scheduled", "true")) return null
+  return { apply: has("heretix:scheduled-apply", "kev") ? "kev" : null }
 }
 
 /** The SBOM's timestamp, or null when it has none or one that is no date the database can hold. */
@@ -471,7 +473,7 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     collectedAt,
     os: { id: osId, versionId: osVersionId, name: osName },
     sbomTool: extractSbomTool(bom),
-    scheduled: type === "host" && isScheduled(bom),
+    schedule: type === "host" ? scheduleOf(bom) : null,
     packages,
     installedPrograms: installedProgramsOf(components),
   }

@@ -10,6 +10,8 @@ import { TagBadge } from "@/components/tags/tag-badge"
 import { Badge } from "@/components/ui/badge"
 import { DeleteAssetDialog } from "@/components/assets/delete-asset-dialog"
 import { useRouter } from "next/navigation"
+import { ScheduleBadge } from "@/components/assets/schedule-badge"
+import type { ScheduleState } from "@/lib/host-schedule"
 
 function DeleteButton({ assetId, assetName }: { assetId: string; assetName: string }) {
   const router = useRouter()
@@ -34,12 +36,17 @@ export type AssetRow = {
   scannedAt: Date | null
   /** The latest scan attempt failed (scannedAt is then the last one that worked). */
   scanFailed: boolean
+  /** Whether the host reports by itself every night (heretix-cli schedule), and when it last did. */
+  schedule: ScheduleState
+  scheduledSeenAt: Date | null
   _count: { packages: number; alerts: number }
   openAlerts: { critical: number; high: number; medium: number; low: number; na: number }
   tags: { id: string; name: string; color: string | null; isDefault?: boolean }[]
   // Distinct license strings across the asset's packages; filter-only, no column.
   licenses: string[]
 }
+
+const SCHEDULE_ORDER: ScheduleState[] = ["stopped", "off", "report", "kev", "none"]
 
 export const assetColumns: ColumnDef<AssetRow>[] = [
   {
@@ -101,6 +108,17 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
       </Button>
     ),
     cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original._count.packages}</span>,
+  },
+  {
+    accessorKey: "schedule",
+    header: ({ column }) => (
+      <Button variant="ghost" size="sm" onClick={() => column.toggleSorting()} title="Whether the host reports by itself every night (heretix-cli schedule)">
+        Schedule <ArrowUpDown className="ml-1 h-3 w-3" />
+      </Button>
+    ),
+    // What needs attention first, then what runs by itself.
+    sortingFn: (a, b) => SCHEDULE_ORDER.indexOf(a.original.schedule) - SCHEDULE_ORDER.indexOf(b.original.schedule),
+    cell: ({ row }) => <ScheduleBadge state={row.original.schedule} lastReport={row.original.scheduledSeenAt} />,
   },
   {
     id: "tags",

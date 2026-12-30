@@ -36,7 +36,13 @@ describe("POST /api/assets: a host that reports every night", () => {
 
   it("stops watching a host whose SBOM no longer says so", async () => {
     await importSbom(MARK)
-    expect((await importSbom()).scheduledSeenAt).toBeNull()
+    expect(await importSbom()).toMatchObject({ scheduledSeenAt: null, scheduledApply: null })
+  })
+
+  it("keeps whether the host applies updates too, and only the value it knows", async () => {
+    expect((await importSbom([...MARK, { name: "heretix:scheduled-apply", value: "kev" }])).scheduledApply).toBe("kev")
+    expect((await importSbom(MARK)).scheduledApply).toBeNull()
+    expect((await importSbom([...MARK, { name: "heretix:scheduled-apply", value: "<b>all</b>" }])).scheduledApply).toBeNull()
   })
 
   it("takes anything else for no mark", async () => {
