@@ -5,7 +5,7 @@ import { auditIdentity } from "@/lib/api-token"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { notifySlackRun } from "@/lib/slack"
-import { parseRunReport, runDetail, RUN_REPORT_MAX_BYTES } from "@/lib/remediation-run"
+import { parseRunReport, runDetail, runSummary, RUN_REPORT_MAX_BYTES } from "@/lib/remediation-run"
 
 /**
  * Runs of one asset announced on Slack within an hour. A host runs once a night; more is a person
@@ -15,8 +15,8 @@ const MAX_NOTICES_PER_HOUR = 5
 
 /**
  * heretix-cli remediate reports here what it applied on a host (lib/remediation-run.ts). Recorded
- * as one audit log line, `remediation_applied`, and announced on Slack; nothing else changes: the new versions arrive with
- * the upload the cli makes after an apply. Needs a token with the `remediate` scope (or a session).
+ * as one audit log line, `remediation_applied`, announced on Slack, and kept as the last run on the asset page;
+ * no package or alert changes: the new versions arrive with the upload the cli makes after an apply. Needs a token with the `remediate` scope (or a session).
  */
 export const POST = withApiErrorHandling("remediation.runs", async (req: NextRequest) => {
   const authResult = await authenticate(req, ["remediate"])
@@ -28,7 +28,7 @@ export const POST = withApiErrorHandling("remediation.runs", async (req: NextReq
 
   const asset = await prisma.asset.findUnique({
     where: { hostname: report.hostname },
-    select: { name: true, hostname: true, assetType: true, assetTags: { select: { tagId: true } } },
+    select: { id: true, name: true, hostname: true, assetType: true, assetTags: { select: { tagId: true } } },
   })
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
   if (asset.assetType === "docker_image") {
@@ -47,6 +47,14 @@ export const POST = withApiErrorHandling("remediation.runs", async (req: NextReq
       detail: runDetail(report),
     },
   })
+  // A run that tried nothing leaves the last one that did.
+  const last = runSummary(report)
+  if (last) {
+    await prisma.asset.updateMany({
+      where: { id: asset.id },
+      data: { remediatedAt: new Date(), remediationSummary: last.summary, remediationFailed: last.failed },
+    })
+  }
   const recent = await prisma.auditLog.count({
     where: { action: "remediation_applied", target, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
   })

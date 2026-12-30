@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { parseRunReport, runDetail } from "./remediation-run"
+import { parseRunReport, runDetail, runSummary } from "./remediation-run"
 
 const base = {
   schema: 1,
@@ -109,5 +109,25 @@ describe("runDetail", () => {
       "12 fixed (p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, +2 more); findings 3 before (KEV 0), after not known; " +
       "result not-all-fixed, exit 1; reported by heretix-cli 0.13.0, run 1a2b3c4d-0000-1111-2222-333344445555"
     )
+  })
+})
+
+describe("runSummary", () => {
+  it("names what was fixed, updated and failed, and says that something did", () => {
+    expect(runSummary(parse(base))).toEqual({ summary: "2 fixed (openssl, curl), 1 updated (kernel), 1 failed (glibc)", failed: true })
+  })
+
+  it("is not a failure when all was fixed or updated, and is one when a fix was not reached", () => {
+    expect(runSummary(parse({ ...base, steps: [base.steps[0], base.steps[3]] }))).toEqual({ summary: "1 fixed (openssl), 1 updated (kernel)", failed: false })
+    expect(runSummary(parse({ ...base, steps: [{ sourcePackage: "curl", status: "applied", result: "not-fixed" }] }))).toEqual({ summary: "1 not fixed (curl)", failed: true })
+  })
+
+  it("is null when nothing was tried", () => {
+    expect(runSummary(parse({ ...base, steps: [base.steps[4]] }))).toBeNull()
+    expect(runSummary(parse({ ...base, steps: [] }))).toBeNull()
+  })
+
+  it("is at most 1000 characters", () => {
+    expect(runSummary(parse({ ...base, steps: [{ sourcePackage: "x".repeat(5000), status: "failed" }] }))?.summary).toHaveLength(1000)
   })
 })

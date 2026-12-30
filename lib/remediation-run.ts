@@ -92,6 +92,26 @@ function list(keys: string[]): string {
   return keys.length > MAX_NAMES ? `${shown}, +${keys.length - MAX_NAMES} more` : shown
 }
 
+/** The source packages a run changed or tried to, by how it ended; `failed` is what needs a look. */
+export function runOutcome(r: RunReport) {
+  const of = (ok: (s: RunReportStep) => boolean) => r.steps.filter(ok).map((s) => s.sourcePackage)
+  const fixed = of((s) => s.status === "applied" && s.result === "fixed")
+  // Changed, with no version to judge it by (a kernel's metapackage).
+  const updated = of((s) => s.status === "applied" && s.result === "updated")
+  const notFixed = of((s) => s.status === "applied" && s.result !== "fixed" && s.result !== "updated")
+  const failed = of((s) => s.status === "failed")
+  return { fixed, updated, notFixed, failed, bad: notFixed.length + failed.length > 0 }
+}
+
+/** What the asset page keeps of a run: "3 fixed (openssl, curl, sudo), 1 failed (glibc)". Null when it tried nothing. */
+export function runSummary(r: RunReport): { summary: string; failed: boolean } | null {
+  const o = runOutcome(r)
+  const parts = ([["fixed", o.fixed], ["updated", o.updated], ["not fixed", o.notFixed], ["failed", o.failed]] as const)
+    .filter(([, keys]) => keys.length > 0)
+    .map(([word, keys]) => `${keys.length} ${word} (${list(keys)})`)
+  return parts.length > 0 ? { summary: parts.join(", ").slice(0, 1000), failed: o.bad } : null
+}
+
 /**
  * The audit log line for a run, e.g. `2 fixed (openssl, curl), 1 failed (glibc); findings 12 -> 4
  * (KEV 2 -> 0); restart: nginx.service; reboot needed; result not-all-fixed, exit 1; heretix-cli

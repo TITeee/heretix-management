@@ -347,7 +347,7 @@ export default async function AssetDetailPage({
           </CardContent>
         </Card>
         {/* What the host itself does and waits for. Not for an image, a manual asset or a Windows Server. */}
-        {(schedule !== "none" || restart) && (
+        {(schedule !== "none" || restart || asset.remediatedAt) && (
           <Card className="col-span-full">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground">Host status</CardTitle>
@@ -378,6 +378,19 @@ export default async function AssetDetailPage({
                     {restart.services.length > 0 && <p>Services: {nameList(restart.services)}</p>}
                     {restart.processes.length > 0 && <p>Processes outside a service: {nameList(restart.processes)}</p>}
                   </div>
+                </div>
+              )}
+              {asset.remediatedAt && (
+                <div className="min-w-0 space-y-1 md:col-span-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Remediation Applied</span>
+                    {asset.remediationFailed && <Badge variant="destructive" className="font-normal">Not all succeeded</Badge>}
+                    <span className="text-xs text-muted-foreground">{new Date(asset.remediatedAt).toLocaleString()}, reported by heretix-cli</span>
+                  </div>
+                  <p className="break-words text-xs text-muted-foreground">
+                    {asset.remediationSummary}
+                    {asset.remediationFailed && ". The log is on the host, in /var/log/heretix-cli."}
+                  </p>
                 </div>
               )}
             </CardContent>

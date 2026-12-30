@@ -4,7 +4,7 @@ import { logger } from "@/lib/logger"
 import { getAlertSeverityTier } from "@/lib/severity"
 import type { SourceStatus } from "@/lib/heretix-api"
 import { parseCountUnit, type CountUnit } from "@/lib/count-unit"
-import type { RunReport } from "@/lib/remediation-run"
+import { runOutcome, type RunReport } from "@/lib/remediation-run"
 
 export type AlertSummary = {
   packageName: string
@@ -402,13 +402,7 @@ function codeList(names: string[]): string {
  * headline says: heretix-management did not see it happen.
  */
 export function buildRunMessage(assetName: string, r: RunReport, tags: string[] = [], now = new Date()): string {
-  const of = (ok: (s: RunReport["steps"][number]) => boolean) => r.steps.filter(ok).map((s) => s.sourcePackage)
-  const applied = (result: string) => of((s) => s.status === "applied" && s.result === result)
-  const fixed = applied("fixed")
-  const updated = applied("updated")
-  const failed = of((s) => s.status === "failed")
-  const notFixed = of((s) => s.status === "applied" && s.result !== "fixed" && s.result !== "updated")
-  const bad = failed.length + notFixed.length > 0
+  const { fixed, updated, notFixed, failed, bad } = runOutcome(r)
 
   const lines = [`${bad ? "⚠️" : "🛠️"} *${slackText(assetName)}* reports that it applied updates${bad ? ", not all with success" : ""}`]
   const tagsLine = tagLine(tags)

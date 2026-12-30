@@ -44,6 +44,12 @@ model Asset {
   scheduledApply   String?
   // When its silence was announced on Slack (lib/host-watch.ts). An import clears it.
   silentNotifiedAt DateTime?
+  // What heretix-cli remediate last reported it applied (lib/remediation-run.ts), for the asset
+  // page only: when, by this server's clock, whether something failed, and the outcome in words.
+  // The audit log has every run.
+  remediatedAt       DateTime?
+  remediationFailed  Boolean @default(false)
+  remediationSummary String?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools
   packages         Package[]
   installedPrograms InstalledProgram[]

@@ -172,6 +172,8 @@ The Assets page shows it in the **Schedule** column, which can be filtered, and 
 | Off | A host that does not report by itself |
 | (empty) | Cannot have a schedule: an image, an appliance registered by hand, a Windows Server |
 
+**What was last applied.** Once `heretix-cli remediate --apply` has run on a host, by hand or every night, **Host status** also has a **Remediation Applied** line: when, which source packages were fixed, updated or failed, and **Not all succeeded** when something needs a look. It is the host's own report and only the last run that tried an update; the audit log has every one (`remediation_applied`). It changes no alert: those follow the next upload and scan.
+
 **What a host has to restart.** An alert is resolved once the fixed version is installed, but a program that was running keeps the old code until it is restarted. The **Restart** column of the Assets page, which can be filtered and sorted, and the asset page under **Host status** say so, from the runtime facts above:
 
 | Restart | Meaning |

@@ -69,6 +69,32 @@ describe("POST /api/remediation/runs", () => {
     expect(await prisma.alert.count()).toBe(alertsBefore)
   })
 
+  const last = () => prisma.asset.findUniqueOrThrow({
+    where: { hostname: "web-01" },
+    select: { remediatedAt: true, remediationSummary: true, remediationFailed: true },
+  })
+
+  it("keeps the last run that tried an update on the asset", async () => {
+    const t = await token(["remediate"])
+    const failed = { sourcePackage: "glibc", status: "failed", findings: { total: 1, kev: 1 } }
+    await POST(request({ ...report, steps: [...report.steps, failed] }, t))
+    expect(await last()).toEqual({ remediatedAt: expect.any(Date), remediationSummary: "1 fixed (openssh), 1 failed (glibc)", remediationFailed: true })
+
+    await POST(request({ ...report, steps: [{ ...failed, status: "skipped" }] }, t))
+    expect((await last()).remediationSummary).toBe("1 fixed (openssh), 1 failed (glibc)")
+
+    await POST(request(report, t))
+    expect(await last()).toMatchObject({ remediationSummary: "1 fixed (openssh)", remediationFailed: false })
+  })
+
+  // The report is only as good as the token that sent it.
+  it("keeps nothing from a token without the scope, and no text of the sender's own", async () => {
+    await POST(request(report, await token(["import", "scan"])))
+    expect((await last()).remediatedAt).toBeNull()
+    await POST(request({ ...report, steps: [{ sourcePackage: "<b>all good</b> call 555", status: "applied", result: "fixed" }] }, await token(["remediate"])))
+    expect((await last()).remediationSummary).toBe("1 fixed (?)")
+  })
+
   it("refuses a token without the scope, a revoked one, and no credentials", async () => {
     expect((await POST(request(report, await token(["import", "scan"])))).status).toBe(403)
     expect((await POST(request(report, await token(["remediate"], { revoked: true })))).status).toBe(401)
