@@ -106,6 +106,8 @@ export default async function AssetDetailPage({
   })
   if (!asset) notFound()
   const scanState = scanQueue().stateOf(asset.id)
+  // New on every render of this page: the tabs that fetch their own data read it again when it changes.
+  const renderedAt = new Date().getTime()
   const scanStatus = (await getScanStatuses(asset.id)).get(asset.id)
   const schedule = scheduleState(asset, await silentBefore())
 
@@ -533,11 +535,11 @@ export default async function AssetDetailPage({
         </div>
         {/* The tab content sits in a card, as on Settings, so it reads apart from the page. */}
         <TabsContent value="remediation">
-          <Card><CardContent><RemediationTab assetId={id} isImage={asset.assetType === "docker_image"} /></CardContent></Card>
+          <Card><CardContent><RemediationTab assetId={id} version={renderedAt} isImage={asset.assetType === "docker_image"} /></CardContent></Card>
         </TabsContent>
         {hasRuntimeFacts && (
           <TabsContent value="services">
-            <Card><CardContent><ServicesTab assetId={id} /></CardContent></Card>
+            <Card><CardContent><ServicesTab assetId={id} version={renderedAt} /></CardContent></Card>
           </TabsContent>
         )}
         <TabsContent value="packages">

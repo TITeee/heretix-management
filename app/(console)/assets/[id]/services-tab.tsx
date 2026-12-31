@@ -163,9 +163,10 @@ function ServiceLine({ row, assetId }: { row: ServiceRow; assetId: string }) {
 
 /**
  * The asset's findings by the services that run the vulnerable code, from what heretix-cli
- * read in /proc when it collected the asset (see lib/services-view.ts).
+ * read in /proc when it collected the asset (see lib/services-view.ts). `version` changes when the
+ * page is refreshed, and the services are then read again.
  */
-export function ServicesTab({ assetId }: { assetId: string }) {
+export function ServicesTab({ assetId, version }: { assetId: string; version: number }) {
   const [data, setData] = useState<ServicesResponse | null>(null)
   const [error, setError] = useState(false)
 
@@ -173,10 +174,10 @@ export function ServicesTab({ assetId }: { assetId: string }) {
     let cancelled = false
     fetch(`/api/assets/${assetId}/services`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((json: ServicesResponse) => { if (!cancelled) setData(json) })
+      .then((json: ServicesResponse) => { if (!cancelled) { setData(json); setError(false) } })
       .catch(() => { if (!cancelled) setError(true) })
     return () => { cancelled = true }
-  }, [assetId])
+  }, [assetId, version])
 
   if (error) return <p className="text-sm text-destructive">The services could not be loaded.</p>
   if (!data) return <p className="text-sm text-muted-foreground">Loading...</p>

@@ -468,15 +468,14 @@ type RemediationData = {
   acceptedWithFix: RemediationActionSummary[]
 }
 
-export function RemediationTab({ assetId, isImage = false }: { assetId: string; isImage?: boolean }) {
+/** `version` changes when the page is refreshed (a scan ended, a VEX file was imported): the plan is then read again. */
+export function RemediationTab({ assetId, version, isImage = false }: { assetId: string; version: number; isImage?: boolean }) {
   const router = useRouter()
   const { view } = useAlertView()
   const [data, setData] = useState<RemediationData | null>(null)
   const [error, setError] = useState(false)
   const [selected, setSelected] = useState<SheetAlert | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-
-  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -508,11 +507,9 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
     return () => { cancelled = true }
   }, [assetId, hasMicrosoft, version])
 
-  // Changes made here also move the counts elsewhere on the asset page.
-  const reload = useCallback(() => {
-    setVersion((v) => v + 1)
-    router.refresh()
-  }, [router])
+  // Changes made here also move the counts elsewhere on the asset page, so refresh the page; the new
+  // `version` it renders reloads this tab.
+  const reload = useCallback(() => router.refresh(), [router])
 
   if (error) return <p className="text-sm text-destructive">Failed to load the remediation plan.</p>
   if (!data) return <p className="text-sm text-muted-foreground">Loading...</p>
