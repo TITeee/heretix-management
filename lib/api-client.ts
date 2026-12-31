@@ -23,12 +23,16 @@ export async function sendChange(url: string, method: "POST" | "PATCH" | "DELETE
 }
 
 /** The same change to several alerts: the ids that were changed, and why the first of the others was not. */
-export async function sendAlertStatus(ids: string[], status: string): Promise<{ changed: string[]; error: string | null }> {
-  const errors = await Promise.all(ids.map((id) => sendChange(`/api/alerts/${id}`, "PATCH", { status })))
+export async function sendAlertChange(ids: string[], body: Record<string, unknown>): Promise<{ changed: string[]; error: string | null }> {
+  const errors = await Promise.all(ids.map((id) => sendChange(`/api/alerts/${id}`, "PATCH", body)))
   return { changed: ids.filter((_, i) => errors[i] === null), error: errors.find((e) => e !== null) ?? null }
 }
 
+export function sendAlertStatus(ids: string[], status: string): Promise<{ changed: string[]; error: string | null }> {
+  return sendAlertChange(ids, { status })
+}
+
 /** "3 of 50 alerts were not updated: ...", or the reason alone for a single alert. */
-export function statusFailureText(total: number, changed: number, error: string): string {
-  return total === 1 ? `Status not updated: ${error}` : `${total - changed} of ${total} alerts were not updated: ${error}`
+export function statusFailureText(total: number, changed: number, error: string, single = "Status not updated"): string {
+  return total === 1 ? `${single}: ${error}` : `${total - changed} of ${total} alerts were not updated: ${error}`
 }

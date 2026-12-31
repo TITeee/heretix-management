@@ -355,7 +355,7 @@ export function AlertsList({ rows, total, query, facets, slaEnabled, hasVex }: {
         alert={selected}
         group={selected?._groupMembers && {
           sourcePackage: selected.sourcePackage ?? selected.packageName,
-          members: selected._groupMembers.map((m) => ({ id: m.id, packageName: m.packageName })),
+          members: selected._groupMembers.map((m) => ({ id: m.id, packageName: m.packageName, notes: m.notes })),
         }}
         open={open}
         onOpenChange={handleSheetOpenChange}

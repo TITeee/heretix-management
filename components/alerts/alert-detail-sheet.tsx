@@ -28,7 +28,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { cn } from "@/lib/utils"
-import { sendChange } from "@/lib/api-client"
+import { sendAlertChange, statusFailureText } from "@/lib/api-client"
+import { groupAlertIds, notesAlertIds, type GroupMember } from "@/lib/alerts/group-change"
 import { toastError } from "@/lib/toast-error"
 import { getSlaStatus, formatDaysUntilDue } from "@/lib/sla"
 import { INTERNET_FACING_TAG } from "@/lib/default-tags"
@@ -827,10 +828,11 @@ export function AlertDetailSheet({
 }: {
   alert: SheetAlert | null
   // Sibling binary packages the Alerts table collapsed this row's finding
-  // into (e.g. binutils's eight packages, alert itself included) — display-only,
-  // so a reader isn't left thinking the fix applies to packageName alone.
+  // into (e.g. binutils's eight packages, alert itself included). A status, an
+  // ignore decision and notes set here go to all of them, as the row's own
+  // status select does: the row stands for the whole finding.
   // Members share packageVersion (it is part of the grouping key).
-  group?: { sourcePackage: string; members: { id: string; packageName: string }[] }
+  group?: { sourcePackage: string; members: GroupMember[] }
   open: boolean
   onOpenChange: (v: boolean) => void
   onStatusChange: (alertId: string, status: string) => void
@@ -1007,6 +1009,20 @@ export function AlertDetailSheet({
   // A comment is recorded with a change of status or reason; an edited one with neither has nothing to attach it to.
   const commentUnrecorded = ignoreComment.trim() !== savedComment.trim() && !pendingIgnore && ignoreReason === savedIgnoreReason
 
+  /**
+   * Send a decision to every alert of the row. True when the alert on screen took it; the others
+   * that did not are told in a toast, and the list keeps showing them as they are.
+   */
+  async function sendToGroup(alertId: string, body: Record<string, unknown> & { status: string }, failed: string): Promise<boolean> {
+    const ids = groupAlertIds(alertId, group?.members)
+    setSavingStatus(true)
+    const { changed, error } = await sendAlertChange(ids, body)
+    setSavingStatus(false)
+    if (error) toastError(statusFailureText(ids.length, changed.length, error, failed))
+    for (const id of changed) notifyStatusChange(id, body.status)
+    return changed.includes(alertId)
+  }
+
   async function onStatusChange(value: string | null) {
     if (!alert || !value) return
     const alertId = alert.id
@@ -1021,18 +1037,13 @@ export function AlertDetailSheet({
     }
 
     setPendingIgnore(false)
-    setSavingStatus(true)
-    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", { status: value })
-    setSavingStatus(false)
-    if (error) {
-      toastError(`Status not updated: ${error}`)
+    if (!await sendToGroup(alertId, { status: value }, "Status not updated")) {
       if (shownAlertId.current === alertId) {
         setStatus(before.status)
         setPendingIgnore(before.pendingIgnore)
       }
       return
     }
-    notifyStatusChange(alertId, value)
     if (shownAlertId.current !== alertId) return
     setIgnoreReason("")
     setSavedIgnoreReason("")
@@ -1051,17 +1062,14 @@ export function AlertDetailSheet({
   async function onSaveIgnore() {
     if (!alert || !ignoreComplete || commentUnrecorded) return
     const alertId = alert.id
-    setSavingStatus(true)
-    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", {
+    const saved = await sendToGroup(alertId, {
       status: "ignored",
       ignoreReason,
       vexJustification: ignoreReason === "not_affected" ? vexJustification : null,
       comment: ignoreComment,
-    })
-    setSavingStatus(false)
+    }, "Not saved")
     // What was entered stays in the form, to be saved again.
-    if (error) { toastError(`Not saved: ${error}`); return }
-    notifyStatusChange(alertId, "ignored")
+    if (!saved) return
     if (shownAlertId.current === alertId) {
       setPendingIgnore(false)
       setSavedIgnoreReason(ignoreReason)
@@ -1080,11 +1088,7 @@ export function AlertDetailSheet({
   async function onApplyVexSuggestion(reason: string, justification: string | null) {
     if (!alert) return
     const alertId = alert.id
-    setSavingStatus(true)
-    const error = await sendChange(`/api/alerts/${alertId}`, "PATCH", { status: "ignored", ignoreReason: reason, vexJustification: justification })
-    setSavingStatus(false)
-    if (error) { toastError(`Not saved: ${error}`); return }
-    notifyStatusChange(alertId, "ignored")
+    if (!await sendToGroup(alertId, { status: "ignored", ignoreReason: reason, vexJustification: justification }, "Not saved")) return
     if (shownAlertId.current === alertId) {
       setStatus("ignored")
       setIgnoreReason(reason)
@@ -1101,10 +1105,12 @@ export function AlertDetailSheet({
 
   async function onSaveNotes() {
     if (!alert) return
+    const ids = notesAlertIds(alert, group?.members)
     setSavingNotes(true)
-    const error = await sendChange(`/api/alerts/${alert.id}`, "PATCH", { notes })
+    const { changed, error } = await sendAlertChange(ids, { notes })
     setSavingNotes(false)
-    if (error) { toastError(`Notes not saved: ${error}`); return }
+    if (error) toastError(statusFailureText(ids.length, changed.length, error, "Notes not saved"))
+    if (changed.length === 0) return
     setTimelineKey((k) => k + 1)
     router.refresh()
   }
@@ -1118,6 +1124,7 @@ export function AlertDetailSheet({
     : null
   const bod = fetchedMissing?.alertId === alert.id ? fetchedMissing.bod : null
   const grouped = group && group.members.length > 1 ? group : null
+  const ownNotes = grouped ? grouped.members.length - notesAlertIds(alert, grouped.members).length : 0
   const memberTags = (memberId: string) =>
     memberId === alert.id
       ? alertTags?.packageTags
@@ -1414,6 +1421,7 @@ export function AlertDetailSheet({
                       <SelectItem value="ignored"><StatusOptionLabel status="ignored" label="Ignored" /></SelectItem>
                     </SelectContent>
                   </Select>
+                  {grouped && <span className="text-xs text-muted-foreground">Applies to {grouped.members.length} packages</span>}
                 </div>
                 {missingSince && (status === "open" || status === "in_progress") && (
                   <p className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
@@ -1546,7 +1554,12 @@ export function AlertDetailSheet({
                     placeholder="Add notes..."
                     className="text-sm min-h-24 resize-none"
                   />
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-end gap-3">
+                    {grouped && ownNotes > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {ownNotes} of the {grouped.members.length} packages {ownNotes === 1 ? "has" : "have"} other notes, which are kept.
+                      </span>
+                    )}
                     <Button size="sm" onClick={onSaveNotes} disabled={savingNotes}>
                       {savingNotes ? "Saving..." : "Save"}
                     </Button>

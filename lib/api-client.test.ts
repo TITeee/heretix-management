@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { sendAlertStatus, sendChange, statusFailureText } from "./api-client"
+import { sendAlertChange, sendAlertStatus, sendChange, statusFailureText } from "./api-client"
 
 const fetchMock = vi.fn()
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock) })
@@ -55,6 +55,13 @@ describe("sendAlertStatus", () => {
     fetchMock.mockImplementation(async () => json({}))
     expect(await sendAlertStatus(["a", "b"], "open")).toEqual({ changed: ["a", "b"], error: null })
   })
+})
+
+it("sendAlertChange sends the same decision to every alert", async () => {
+  fetchMock.mockImplementation(async () => json({}))
+  const body = { status: "ignored", ignoreReason: "accepted_risk", comment: "why" }
+  expect(await sendAlertChange(["a", "b"], body)).toEqual({ changed: ["a", "b"], error: null })
+  expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([["/api/alerts/a", body], ["/api/alerts/b", body]])
 })
 
 it("statusFailureText counts the alerts that were not updated", () => {

@@ -868,7 +868,7 @@ export function AlertsTable({ data: initialData, initialPackageName, initialAsse
         alert={selected}
         group={selected?._groupMembers && {
           sourcePackage: selected.sourcePackage ?? selected.packageName,
-          members: selected._groupMembers.map(m => ({ id: m.id, packageName: m.packageName })),
+          members: selected._groupMembers.map(m => ({ id: m.id, packageName: m.packageName, notes: m.notes })),
         }}
         open={open}
         onOpenChange={handleOpenChange}

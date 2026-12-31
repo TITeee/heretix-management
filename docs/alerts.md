@@ -46,7 +46,7 @@ The schedule (refresh 12:00 UTC; scan every three hours, at :45, by default) is 
 
 ## Lifecycle
 
-`Open` → `In Progress` → `Resolved` or `Ignored`. Change it in the detail panel, or for many alerts at once from the Alerts list's checkboxes.
+`Open` → `In Progress` → `Resolved` or `Ignored`. Change it in the detail panel, or for many alerts at once from the Alerts list's checkboxes. For a row that stands for several binary packages, the panel's status, ignore reason and comment go to all of them. So do its notes, except to a package that has other notes of its own.
 
 Ignoring an alert requires a reason, because `ignored` covers more than VEX's `not_affected`:
 
