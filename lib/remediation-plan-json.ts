@@ -44,6 +44,8 @@ export type PlanData = {
   kevCount: number
   steps: PlanStepData[]
   /** Plan items a host cannot take as an OS update, counted by kind. */
+  /** Tells heretix-cli that the report of a run that applied nothing is taken too (lib/update-notes.ts). */
+  takesChecks: true
   notApplied: { dependencies: number; products: number; noFix: number; osUpdatesWithoutPackages: number }
 }
 
@@ -102,6 +104,7 @@ export function planData(doc: PlanDocument, assetId: string): PlanData {
     alertCount: doc.alertCount,
     kevCount: doc.items.reduce((n, item) => n + item.alerts.filter((a) => a.isKev).length, 0),
     steps,
+    takesChecks: true,
     notApplied,
   }
 }

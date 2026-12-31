@@ -140,6 +140,13 @@ Every asset page (container image, host, or appliance) opens on a **Remediation*
 | Update a product | A product registered by hand or by CSV import (appliance firmware, software outside a package manager), a Windows Server release from a heretix-cli SBOM, and Node.js or Python that heretix-cli found outside a package manager |
 | Update a package | A language package whose place in the dependency graph is unknown |
 
+**Why an update is not on the host yet.** When `heretix-cli remediate` runs on a host, by hand or in the nightly run with `--apply kev`, it asks the host's repositories about every OS update of the plan, also those it does not apply. The change then says:
+
+- **Not offered yet**: the repositories do not have the fixed version, with the newest one they have. A rebuild such as AlmaLinux or Rocky Linux gets some fixes days after Red Hat. If it stays this way, check the host's repositories and mirror.
+- **Update failed** (in red) or **Updated, but still below the fix**: the log on the host says why.
+
+Each says since when, and when it was last checked. It is the host's own report and only shown: no alert, count or due date changes with it. Only the last report counts, and it is dropped once the plan asks for another version or after 7 days without a new one. A host where `remediate` never runs, one that only reports every night included, has none of this.
+
 Changes are ordered with KEV first, then by the worst severity, then by the number of findings. Each shows the fixed versions and lists its alerts, with the component each is in (for a Windows Server, Microsoft's tag); click one to open the detail panel. A group's alerts are loaded when it is expanded, the most urgent 100 first (KEV, then severity, then CVSS), with *Show more* for the rest, so a group of tens of thousands of alerts (an outdated kernel) opens at once.
 
 For a Microsoft product (Windows Server, .NET Framework, SQL Server, Exchange) the change also names the **KB** that brings the target build, linked to the Microsoft Update Catalog, and for Windows Server that it needs a restart. A later update does as well, so the build decides whether the server is fixed, not whether that KB is installed. The KB is read from heretix-api when the tab is opened; when it cannot be, only the build is shown.

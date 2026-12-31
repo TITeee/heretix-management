@@ -50,6 +50,8 @@ model Asset {
   remediatedAt       DateTime?
   remediationFailed  Boolean @default(false)
   remediationSummary String?
+  // Why its last report left updates out (lib/update-notes.ts), for the Remediation tab only.
+  updateNotes        Json?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools
   packages         Package[]
   installedPrograms InstalledProgram[]

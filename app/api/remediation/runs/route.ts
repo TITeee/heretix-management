@@ -5,6 +5,7 @@ import { auditIdentity } from "@/lib/api-token"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { notifySlackRun } from "@/lib/slack"
+import { notesFromReport } from "@/lib/update-notes"
 import { parseRunReport, runDetail, runSummary, RUN_REPORT_MAX_BYTES } from "@/lib/remediation-run"
 
 /**
@@ -14,7 +15,9 @@ import { parseRunReport, runDetail, runSummary, RUN_REPORT_MAX_BYTES } from "@/l
 const MAX_NOTICES_PER_HOUR = 5
 
 /**
- * heretix-cli remediate reports here what it applied on a host (lib/remediation-run.ts). Recorded
+ * heretix-cli remediate reports here how a run on a host went (lib/remediation-run.ts). Why updates
+ * were left out is kept for the Remediation tab (lib/update-notes.ts), of the last run only. A run
+ * that applied nothing leaves it at that; one that did is recorded
  * as one audit log line, `remediation_applied`, announced on Slack, and kept as the last run on the asset page;
  * no package or alert changes: the new versions arrive with the upload the cli makes after an apply. Needs a token with the `remediate` scope (or a session).
  */
@@ -28,12 +31,16 @@ export const POST = withApiErrorHandling("remediation.runs", async (req: NextReq
 
   const asset = await prisma.asset.findUnique({
     where: { hostname: report.hostname },
-    select: { id: true, name: true, hostname: true, assetType: true, assetTags: { select: { tagId: true } } },
+    select: { id: true, name: true, hostname: true, assetType: true, updateNotes: true, assetTags: { select: { tagId: true } } },
   })
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
   if (asset.assetType === "docker_image") {
     return NextResponse.json({ error: "An image is updated by building it again, not by a command on it" }, { status: 400 })
   }
+
+  const notes = notesFromReport(report, asset.updateNotes, new Date())
+  if (notes) await prisma.asset.updateMany({ where: { id: asset.id }, data: { updateNotes: notes } })
+  if (report.checkOnly) return NextResponse.json({ recorded: true }, { status: 201 })
 
   // Written directly, not through createAuditLog: that one swallows a failed write so the action it
   // records goes on, but here the record is the whole point. A failure is a 500 (withApiErrorHandling),

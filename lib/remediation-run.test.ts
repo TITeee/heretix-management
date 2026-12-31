@@ -46,14 +46,14 @@ describe("parseRunReport", () => {
       extra: "ignored",
     })
     expect(r).toMatchObject({ run: "", cliVersion: "", result: "" })
-    expect(r.steps).toEqual([{ sourcePackage: "?", status: "", result: "fixed", findings: { total: 0, kev: 0 } }])
+    expect(r.steps).toMatchObject([{ sourcePackage: "?", status: "", result: "fixed", findings: { total: 0, kev: 0 } }])
     expect(r.restart).toEqual({ services: ["nginx.service"], processes: [] })
     expect(r).not.toHaveProperty("extra")
   })
 
   it("does not fail on steps that are not objects, or on missing counts", () => {
     const r = parse({ ...base, steps: [null, "x", 3, { sourcePackage: "curl" }], alerts: {}, restart: null })
-    expect(r.steps).toEqual([
+    expect(r.steps).toMatchObject([
       { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
       { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
       { sourcePackage: "?", status: "", result: "", findings: { total: 0, kev: 0 } },
@@ -70,9 +70,14 @@ describe("parseRunReport", () => {
 })
 
 describe("runDetail", () => {
+  it("names what the repositories do not offer, apart from what was skipped", () => {
+    const steps = [...base.steps, { sourcePackage: "podman", status: "skipped", notOffered: true, needs: "2" }]
+    expect(runDetail(parse({ ...base, steps }))).toContain("1 failed (glibc), 1 not offered by the repositories (podman), 1 skipped;")
+  })
+
   it("says what was fixed, failed and skipped, the findings before and after, and what to restart", () => {
     expect(runDetail(parse(base))).toBe(
-      "2 fixed (openssl, curl), 1 not fixed (kernel), 1 failed (glibc), 1 skipped; findings 12 -> 4 (KEV 2 -> 0); " +
+      "2 fixed (openssl, curl), 1 updated (kernel), 1 failed (glibc), 1 skipped; findings 12 -> 4 (KEV 2 -> 0); " +
       "restart: nginx.service, sshd.service; reboot needed; result not-all-fixed, exit 1; " +
       "reported by heretix-cli 0.13.0, run 1a2b3c4d-0000-1111-2222-333344445555"
     )

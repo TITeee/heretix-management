@@ -24,6 +24,7 @@ import { SEVERITY_COLORS, type SeverityCounts, type SeverityTier } from "@/lib/s
 import { fixStatusLabel } from "@/lib/fix-status"
 import { catalogUrl, isMicrosoftProduct, isWindowsServer, laterUpdateText, type MicrosoftUpdate } from "@/lib/microsoft-updates"
 import { sourcePackageToShow, type NoFixGroupSummary, type RemediationActionSummary, type RemediationKind, type RemediationPlanSummary, type RemediationSection } from "@/lib/remediation"
+import type { ShownNote } from "@/lib/update-notes"
 
 type ApiAlert = Omit<SheetAlert, "detectedAt" | "dueDate" | "resolvedAt"> & {
   detectedAt: string
@@ -282,10 +283,31 @@ function FindingsNote({ g }: { g: GroupCounts }) {
   )
 }
 
-function ActionRow({ assetId, section, action, updates, version, onSelect }: {
+const HOST_LOG = "See the log on the host, in /var/log/heretix-cli."
+
+/** Why the update is not on the host yet, as heretix-cli last reported it. */
+function HostNote({ note }: { note: ShownNote }) {
+  const failed = note.kind === "failed"
+  return (
+    <div className="mt-2 ml-7 space-y-0.5 text-xs">
+      <p className={failed ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}>
+        <span className="font-medium">
+          {failed ? "Update failed." : note.kind === "not-fixed" ? "Updated, but still below the fix." : "Not offered yet."}
+        </span>{" "}
+        {note.kind !== "not-offered" ? HOST_LOG : note.newest && `Newest in the host's repositories: ${note.newest}`}
+      </p>
+      <p className="text-muted-foreground">
+        Since {new Date(note.since).toLocaleDateString()}, last checked {new Date(note.at).toLocaleString()}, reported by heretix-cli
+      </p>
+    </div>
+  )
+}
+
+function ActionRow({ assetId, section, action, note, updates, version, onSelect }: {
   assetId: string
   section: RemediationSection
   action: RemediationActionSummary
+  note?: ShownNote
   updates: MicrosoftUpdate[]
   version: number
   onSelect: (a: ApiAlert) => void
@@ -315,6 +337,7 @@ function ActionRow({ assetId, section, action, updates, version, onSelect }: {
         </div>
       </button>
       <MicrosoftUpdateNote action={action} updates={updates} />
+      {note && <HostNote note={note} />}
       {expanded && <FindingsNote g={action} />}
       {expanded && <AlertList assetId={assetId} section={section} groupKey={action.key} total={action.count} version={version} onSelect={onSelect} />}
     </div>
@@ -439,10 +462,16 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
   )
 }
 
+type RemediationData = {
+  plan: RemediationPlanSummary
+  hostNotes: Record<string, ShownNote>
+  acceptedWithFix: RemediationActionSummary[]
+}
+
 export function RemediationTab({ assetId, isImage = false }: { assetId: string; isImage?: boolean }) {
   const router = useRouter()
   const { view } = useAlertView()
-  const [data, setData] = useState<{ plan: RemediationPlanSummary; acceptedWithFix: RemediationActionSummary[] } | null>(null)
+  const [data, setData] = useState<RemediationData | null>(null)
   const [error, setError] = useState(false)
   const [selected, setSelected] = useState<SheetAlert | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -454,11 +483,11 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
     fetch(`/api/assets/${assetId}/remediation`)
       .then((res) => {
         if (!res.ok) throw new Error(String(res.status))
-        return res.json() as Promise<{ plan: RemediationPlanSummary; acceptedWithFix: RemediationActionSummary[] }>
+        return res.json() as Promise<RemediationData>
       })
       .then((body) => {
         if (cancelled) return
-        setData({ plan: body.plan, acceptedWithFix: body.acceptedWithFix })
+        setData(body)
         setError(false)
       })
       .catch(() => { if (!cancelled) setError(true) })
@@ -488,7 +517,8 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
   if (error) return <p className="text-sm text-destructive">Failed to load the remediation plan.</p>
   if (!data) return <p className="text-sm text-muted-foreground">Loading...</p>
 
-  const { plan, acceptedWithFix } = data
+  const { plan, hostNotes, acceptedWithFix } = data
+  const notOffered = Object.values(hostNotes).filter((n) => n.kind === "not-offered").length
   // In the page's unit: findings by source, alerts by binary package. A finding belongs to one
   // group, as its alerts all do, so the sums do not count one twice.
   const unitCount = (g: GroupCounts) => countsIn(view, g).count
@@ -531,10 +561,18 @@ export function RemediationTab({ assetId, isImage = false }: { assetId: string; 
 
       {openCount > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold">Changes to make ({plan.actions.length})</h2>
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 className="text-sm font-semibold">Changes to make ({plan.actions.length})</h2>
+            {notOffered > 0 && <span className="text-xs text-amber-700 dark:text-amber-400">{notOffered} not offered by the host&apos;s repositories yet</span>}
+          </div>
+          {notOffered > 0 && (
+            <p className="text-xs text-muted-foreground">
+              A fix can take some days to reach the repositories. If it stays this way, check the host&apos;s repositories and mirror.
+            </p>
+          )}
           {plan.actions.length === 0
             ? <p className="text-sm text-muted-foreground">None. No open alert has a fixed version.</p>
-            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} updates={updates} version={version} onSelect={select} />)}
+            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} note={hostNotes[a.key]} updates={updates} version={version} onSelect={select} />)}
         </section>
       )}
 

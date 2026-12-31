@@ -27,6 +27,8 @@ describe("planData", () => {
   it("lists an OS update as data: packages, versions to reach, findings, restarts, and no command", () => {
     const d = planData(doc([alert({}), alert({ isKev: true, severity: "CRITICAL" })], [pkg({}), pkg({ name: "openssl" })]), "asset-1")
     expect(d.schema).toBe(PLAN_DATA_SCHEMA)
+    // heretix-cli reports a run that applied nothing only when told that it is taken.
+    expect(d.takesChecks).toBe(true)
     expect(d.asset).toMatchObject({ id: "asset-1", hostname: "web-01", osName: "Debian 12", scannedAt: "2026-11-28T00:00:00.000Z" })
     expect(d.generatedAt).toBe("2026-11-29T00:00:00.000Z")
     expect(d).toMatchObject({ alertCount: 2, kevCount: 1 })

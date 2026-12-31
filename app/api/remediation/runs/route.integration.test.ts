@@ -5,6 +5,7 @@ import { resetDb } from "@/lib/test-utils/db"
 import { auth } from "@/lib/auth"
 import { generateApiToken, hashApiToken } from "@/lib/api-token"
 import { notifySlackRun } from "@/lib/slack"
+import { GET as GET_REMEDIATION } from "@/app/api/assets/[id]/remediation/route"
 import { POST } from "./route"
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn().mockResolvedValue(null) }))
@@ -120,15 +121,55 @@ describe("POST /api/remediation/runs", () => {
     }
   })
 
-  it("refuses a bad report, an unknown host, an image and a body over 64 KB", async () => {
+  it("refuses a bad report, an unknown host, an image and a body over 256 KB", async () => {
     const t = await token(["remediate"])
     expect((await POST(request({ ...report, schema: 9 }, t))).status).toBe(400)
     expect((await POST(request("{not json", t))).status).toBe(400)
     expect((await POST(request({ ...report, hostname: "nope" }, t))).status).toBe(404)
     await prisma.asset.create({ data: { name: "app", hostname: "app:1.0", assetType: "docker_image", osId: "alpine", osVersionId: "3.20", osName: "Alpine 3.20" } })
     expect((await POST(request({ ...report, hostname: "app:1.0" }, t))).status).toBe(400)
-    expect((await POST(request({ ...report, pad: "x".repeat(70 * 1024) }, t))).status).toBe(413)
+    expect((await POST(request({ ...report, pad: "x".repeat(260 * 1024) }, t))).status).toBe(413)
     expect(await prisma.auditLog.count({ where: { action: "remediation_applied" } })).toBe(0)
+  })
+
+  const checked = {
+    ...report, checkOnly: true, repositoriesAsked: true, result: "nothing-to-do",
+    steps: [{ sourcePackage: "openssh", status: "skipped", notOffered: true, newest: "8.7p1-40.el9", needs: "8.7p1-45.el9" }],
+  }
+  const tab = async (id: string) => {
+    mockedAuth.mockResolvedValueOnce({ user: { id: "u1", email: "test@example.com", name: "T", role: "admin" } } as never)
+    return (await GET_REMEDIATION(new NextRequest("http://localhost"), { params: Promise.resolve({ id }) })).json()
+  }
+
+  // Someone with a stolen token could report any update as out of reach: it must hide no work.
+  it("shows on the Remediation tab what a check-only run found, and changes nothing else", async () => {
+    const asset = await prisma.asset.findUniqueOrThrow({ where: { hostname: "web-01" } })
+    await prisma.alert.create({
+      data: { assetId: asset.id, packageName: "openssh", packageVersion: "8.7p1-1.el9", ecosystem: "Red Hat:9", sources: ["osv"], severity: "HIGH", cvssScore: 7.5, externalId: "CVE-2026-1", sourcePackage: "openssh", fixedVersion: "8.7p1-45.el9", dueDate: new Date("2027-01-05") },
+    })
+    const alerts = await prisma.alert.findMany()
+    const before = await tab(asset.id)
+    expect(before.hostNotes).toEqual({})
+
+    expect((await POST(request(checked, await token(["import", "scan"])))).status).toBe(403)
+    expect((await tab(asset.id)).hostNotes).toEqual({})
+    const t = await token(["remediate"])
+    expect((await POST(request(checked, t))).status).toBe(201)
+
+    const after = await tab(asset.id)
+    expect(Object.values(after.hostNotes)).toMatchObject([{ kind: "not-offered", newest: "8.7p1-40.el9" }])
+    expect(Object.keys(after.hostNotes)).toEqual([after.plan.actions[0].key])
+    expect(after.plan).toEqual(before.plan)
+    expect(await prisma.alert.findMany()).toEqual(alerts)
+    expect(await last()).toMatchObject({ remediatedAt: null })
+    expect(await prisma.auditLog.count({ where: { action: "remediation_applied" } })).toBe(0)
+    expect(slack).not.toHaveBeenCalled()
+
+    // An older heretix-cli says nothing of the repositories: what was known stays.
+    await POST(request(report, t))
+    expect(Object.keys((await tab(asset.id)).hostNotes)).toHaveLength(1)
+    await POST(request({ ...checked, steps: [] }, t))
+    expect((await tab(asset.id)).hostNotes).toEqual({})
   })
 
   it("announces a run on Slack, and not a refused one", async () => {

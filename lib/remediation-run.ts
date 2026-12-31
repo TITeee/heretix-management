@@ -1,13 +1,14 @@
 import { isSafeToken } from "@/lib/remediation-plan"
 
 /**
- * What heretix-cli remediate reports after it applied OS updates on a host: a summary, never its
- * log or the commands' output (those stay on the host). It is the cli's own account, kept as one
- * line of the audit log; the versions it changed reach heretix-management through the upload that
+ * What heretix-cli remediate reports of a run on a host: a summary, never its log or the commands'
+ * output (those stay on the host). It is the cli's own account. A run that applied something is
+ * kept as one line of the audit log; the last one also says why updates were left out
+ * (lib/update-notes.ts). The versions it changed reach heretix-management through the upload that
  * follows an apply, as for any import.
  */
 export const RUN_REPORT_SCHEMA = 1
-export const RUN_REPORT_MAX_BYTES = 64 * 1024
+export const RUN_REPORT_MAX_BYTES = 256 * 1024
 
 export type RunReportStep = {
   /** The source package the update is for: what the audit line names. */
@@ -15,6 +16,11 @@ export type RunReportStep = {
   status: string
   result: string
   findings: { total: number; kev: number }
+  /** The host's repositories do not offer the fix; `newest` is what they have. */
+  notOffered: boolean
+  newest: string
+  /** The version the plan asked for. */
+  needs: string
 }
 
 export type RunReport = {
@@ -23,6 +29,10 @@ export type RunReport = {
   cliVersion: string
   result: string
   exitCode: number
+  /** The run applied nothing. */
+  checkOnly: boolean
+  /** The repositories answered for every step, so one without `notOffered` is on offer. */
+  repositoriesAsked: boolean
   steps: RunReportStep[]
   alerts: { before: { open: number; kev: number }; after: { open: number; kev: number } | null }
   restart: { services: string[]; processes: string[] }
@@ -32,6 +42,8 @@ export type RunReport = {
 // A systemd unit or process name, as the plan gives it.
 const UNIT = /^[A-Za-z0-9@._:\\-]+$/
 const WORD = /^[a-z0-9-]{1,40}$/
+// Up to three versions, as "1.2-3, 1.2-4".
+const VERSIONS = /^[A-Za-z0-9.+_:~^-]+(, [A-Za-z0-9.+_:~^-]+){0,2}$/
 const MAX_STEPS = 1000
 const MAX_NAMES = 10
 
@@ -68,6 +80,9 @@ export function parseRunReport(body: unknown): { report: RunReport } | { error: 
       status: word(o.status),
       result: word(o.result),
       findings: { total: count(f.total), kev: count(f.kev) },
+      notOffered: o.notOffered === true,
+      newest: typeof o.newest === "string" && o.newest.length <= 300 && VERSIONS.test(o.newest) ? o.newest : "",
+      needs: typeof o.needs === "string" && o.needs.length <= 100 && isSafeToken(o.needs) ? o.needs : "",
     }
   })
   const alerts = (b.alerts && typeof b.alerts === "object" ? b.alerts : {}) as Record<string, unknown>
@@ -79,6 +94,8 @@ export function parseRunReport(body: unknown): { report: RunReport } | { error: 
       cliVersion: typeof b.cliVersion === "string" && /^[A-Za-z0-9.+_-]{1,40}$/.test(b.cliVersion) ? b.cliVersion : "",
       result: word(b.result),
       exitCode: count(b.exitCode),
+      checkOnly: b.checkOnly === true,
+      repositoriesAsked: b.repositoriesAsked === true,
       steps,
       alerts: { before: counts(alerts.before) ?? { open: 0, kev: 0 }, after: counts(alerts.after) },
       restart: { services: names(restart.services, (s) => UNIT.test(s)), processes: names(restart.processes, (s) => UNIT.test(s)) },
@@ -120,15 +137,19 @@ export function runSummary(r: RunReport): { summary: string; failed: boolean } |
 export function runDetail(r: RunReport): string {
   const applied = r.steps.filter((s) => s.status === "applied")
   const fixed = applied.filter((s) => s.result === "fixed").map((s) => s.sourcePackage)
-  const notFixed = applied.filter((s) => s.result !== "fixed").map((s) => s.sourcePackage)
+  const updated = applied.filter((s) => s.result === "updated").map((s) => s.sourcePackage)
+  const notFixed = applied.filter((s) => s.result !== "fixed" && s.result !== "updated").map((s) => s.sourcePackage)
   const failed = r.steps.filter((s) => s.status === "failed").map((s) => s.sourcePackage)
-  const skipped = r.steps.filter((s) => s.status === "skipped").length
+  const notOffered = r.steps.filter((s) => s.notOffered).map((s) => s.sourcePackage)
+  const skipped = r.steps.filter((s) => s.status === "skipped" && !s.notOffered).length
 
   const parts: string[] = []
   const outcome: string[] = []
   if (fixed.length) outcome.push(`${fixed.length} fixed (${list(fixed)})`)
+  if (updated.length) outcome.push(`${updated.length} updated (${list(updated)})`)
   if (notFixed.length) outcome.push(`${notFixed.length} not fixed (${list(notFixed)})`)
   if (failed.length) outcome.push(`${failed.length} failed (${list(failed)})`)
+  if (notOffered.length) outcome.push(`${notOffered.length} not offered by the repositories (${list(notOffered)})`)
   if (skipped) outcome.push(`${skipped} skipped`)
   parts.push(outcome.length ? outcome.join(", ") : "no update applied")
 

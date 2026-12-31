@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { summarizeGroup, summarizePlan } from "@/lib/remediation"
 import { loadRemediation } from "@/lib/remediation-data"
+import { noteFor, type ShownNote } from "@/lib/update-notes"
 
 /**
  * The asset's open and in-progress alerts grouped into remediation actions and
@@ -24,12 +25,20 @@ export const GET = withApiErrorHandling("assets.remediation", async (
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { id } = await params
-  const asset = await prisma.asset.findUnique({ where: { id }, select: { id: true } })
+  const asset = await prisma.asset.findUnique({ where: { id }, select: { id: true, updateNotes: true } })
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
 
   const { plan, acceptedWithFix } = await loadRemediation(id)
+  // What heretix-cli last said of these updates on the host, by the key of the change.
+  const now = new Date()
+  const hostNotes: Record<string, ShownNote> = {}
+  for (const a of plan.actions) {
+    const note = noteFor(a, asset.updateNotes, now)
+    if (note) hostNotes[a.key] = note
+  }
   return NextResponse.json({
     plan: summarizePlan(plan),
+    hostNotes,
     acceptedWithFix: acceptedWithFix.map(summarizeGroup),
   })
 })
