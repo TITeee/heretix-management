@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { diffPackages, type DiffPackage } from "./package-diff"
+import { diffPackages, osReleaseSuccessors, type DiffPackage } from "./package-diff"
 
 type Existing = DiffPackage & { id: string }
 type Incoming = DiffPackage & { location?: string }
@@ -95,5 +95,28 @@ describe("diffPackages", () => {
       name: "upgraded-pkg", ecosystem: "npm", version: "1.0.0",
       remainingVersions: ["2.0.0"], successor: "2.0.0",
     }])
+  })
+})
+
+describe("osReleaseSuccessors", () => {
+  const pkg = (name: string, version: string, ecosystem: string) => ({ name, version, ecosystem })
+
+  it("finds the package of the same name in the distro's new release", () => {
+    const next = pkg("busybox", "1.38.0-r13", "Alpine:v3.25")
+    expect(osReleaseSuccessors([next])(pkg("busybox", "1.37.0-r31", "Alpine:v3.24"))).toBe(next)
+    const ubuntu = pkg("bash", "5.2.21-2ubuntu4", "Ubuntu:24.04:LTS")
+    expect(osReleaseSuccessors([ubuntu])(pkg("bash", "5.1-6ubuntu1", "Ubuntu:22.04:LTS"))).toBe(ubuntu)
+  })
+
+  it.each([
+    ["another distro", pkg("bash", "5.2", "Debian:12"), [pkg("bash", "5.1", "AlmaLinux:9")]],
+    ["a language package of that name", pkg("zlib", "1.3-r1", "Alpine:v3.24"), [pkg("zlib", "1.4.0", "npm")]],
+    ["a language package before", pkg("zlib", "1.0.0", "npm"), [pkg("zlib", "1.4-r0", "Alpine:v3.25")]],
+    ["a package that is gone", pkg("libssl1.1", "1.1.1w", "Debian:11"), [pkg("libssl3", "3.0.15", "Debian:12")]],
+    ["several versions of it", pkg("kernel", "4.18", "AlmaLinux:8"), [pkg("kernel", "5.14.1", "AlmaLinux:9"), pkg("kernel", "5.14.2", "AlmaLinux:9")]],
+    ["the old release still installed", pkg("curl", "7", "Debian:12"), [pkg("curl", "8", "Debian:13"), pkg("bash", "5", "Debian:12")]],
+    ["an unknown distro", pkg("curl", "7", ""), [pkg("curl", "8", "Debian:13")]],
+  ])("names none for %s", (_, old, incoming) => {
+    expect(osReleaseSuccessors(incoming)(old)).toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { createAuditLog } from "@/lib/audit"
 import { diffPackages } from "@/lib/package-diff"
-import { carryForwardAlerts } from "@/lib/alerts"
+import { carryAlertsAcrossOsUpgrade, carryForwardAlerts } from "@/lib/alerts"
 import { PURL_TYPE_MAP } from "@/lib/purl"
 import { convertCycloneDXToInventory } from "@/lib/cyclonedx"
 import type { InstalledProgramInput } from "@/lib/installed-programs"
@@ -290,6 +290,8 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
         }
       )
     }
+
+    await carryAlertsAcrossOsUpgrade(existing.id, existingPkgs, incomingPackages as IncomingPkg[])
 
     const asset = await prisma.asset.update({
       where: { id: existing.id },

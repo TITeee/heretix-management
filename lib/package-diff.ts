@@ -1,3 +1,5 @@
+import { isOsEcosystem } from "@/lib/remediation"
+
 /**
  * Diffing an incoming inventory against the packages already stored for an asset.
  *
@@ -94,4 +96,38 @@ export function diffPackages<E extends DiffPackage, I extends DiffPackage>(
   }
 
   return { toCreate, toUpdateMeta, toDelete, supersededVersions }
+}
+
+/** "Alpine" for "Alpine:v3.25"; null for anything but the packages of a versioned distro. */
+function distroFamily(ecosystem: string): string | null {
+  return isOsEcosystem(ecosystem) && ecosystem.includes(":") ? ecosystem.split(":")[0] : null
+}
+
+/**
+ * Where the alerts of a distro package go once the OS itself moved to another release.
+ *
+ * The release is part of the ecosystem (Alpine:v3.24, Debian:12), so after an OS upgrade, or an
+ * image built on a newer base, every package reads as removed and another one as added, and the
+ * alerts would stay on packages that are no longer installed. The successor is the package of
+ * that name in the same distro's new release.
+ *
+ * There is none when the old release is still in the inventory (nothing was upgraded), when the
+ * distro is another one (a different host), or when the name is installed at several versions:
+ * as in diffPackages, a successor is never guessed.
+ */
+export function osReleaseSuccessors<I extends DiffPackage>(incoming: I[]): (old: DiffPackage) => I | null {
+  const ecosystems = new Set(incoming.map((p) => p.ecosystem))
+  const byFamilyAndName = new Map<string, I[]>()
+  for (const p of incoming) {
+    const family = distroFamily(p.ecosystem)
+    if (!family) continue
+    const k = `${family}::${p.name}`
+    byFamilyAndName.set(k, [...(byFamilyAndName.get(k) ?? []), p])
+  }
+  return (old) => {
+    const family = distroFamily(old.ecosystem)
+    if (!family || ecosystems.has(old.ecosystem)) return null
+    const now = byFamilyAndName.get(`${family}::${old.name}`) ?? []
+    return now.length === 1 ? now[0] : null
+  }
 }

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { osReleaseSuccessors, type DiffPackage } from "@/lib/package-diff"
 
 export type PackageIdentity = {
   assetId: string
@@ -67,6 +68,61 @@ export async function carryForwardAlerts(
   })
 
   return carried.length
+}
+
+/**
+ * Moves the open alerts of an asset whose OS was upgraded to another release onto the
+ * packages of the new one (see osReleaseSuccessors), for the next scan to decide which
+ * still apply. `previous` is the inventory before this import.
+ *
+ * It starts from the alerts and not from what this import removed, so it also picks up the
+ * ones an earlier import left behind on a release that is long gone.
+ */
+export async function carryAlertsAcrossOsUpgrade(
+  assetId: string,
+  previous: DiffPackage[],
+  incoming: DiffPackage[]
+): Promise<number> {
+  const successorOf = osReleaseSuccessors(incoming)
+  const id = (p: { name: string; version: string }) => JSON.stringify([p.name, p.version])
+  // A package added by hand is not in an SBOM, and an import leaves it in the inventory.
+  const manual = await prisma.package.findMany({ where: { assetId, source: "manual" }, select: { name: true, version: true } })
+  const installed = new Set([...incoming, ...manual].map(id))
+  const replaced = new Set(previous.filter((p) => successorOf(p)).map(id))
+
+  const alerted = await prisma.alert.groupBy({
+    by: ["packageName", "packageVersion", "ecosystem"],
+    where: { assetId, status: { in: ["open", "in_progress"] } },
+  })
+  let moved = 0
+  for (const a of alerted) {
+    const old = { name: a.packageName, version: a.packageVersion, ecosystem: a.ecosystem }
+    // heretix-api may name another ecosystem on an alert than the package has, so an alert of
+    // an installed package is left alone unless this import is what replaced the package.
+    if (installed.has(id(old)) && !replaced.has(id(old))) continue
+    const next = successorOf(old)
+    if (!next) continue
+
+    // An alert left behind by an earlier import may have been raised again on the new release
+    // and been decided there since. That decision stands, and the old open one gives way.
+    const decided = await prisma.alert.findMany({
+      where: { assetId, packageName: next.name, packageVersion: next.version, status: { not: "open" } },
+      select: { externalId: true },
+    })
+    if (decided.length > 0 && id(old) !== id(next)) {
+      await prisma.alert.deleteMany({
+        where: {
+          assetId, packageName: old.name, packageVersion: old.version, status: "open",
+          externalId: { in: decided.map((d) => d.externalId) },
+        },
+      })
+    }
+    moved += await carryForwardAlerts(
+      { assetId, ...old },
+      { assetId, name: next.name, version: next.version, ecosystem: next.ecosystem }
+    )
+  }
+  return moved
 }
 
 /**

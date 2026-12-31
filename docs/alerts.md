@@ -13,7 +13,7 @@ An alert is one vulnerability (CVE, GHSA, vendor advisory, or malicious-package 
 
   | Why | What the scan does | Resolve reason |
   |---|---|---|
-  | The package was updated since the last scan | Resolves it at once | "Auto-resolved: no longer detected after the package was updated" |
+  | The package was updated since the last scan, also by moving the OS to another release of the same distribution (Debian 12 to 13, an image built on a newer Alpine) | Resolves it at once | "Auto-resolved: no longer detected after the package was updated" |
   | The package is now excluded from scanning (see below) | Resolves it at once | "Auto-resolved: package is excluded from scanning" |
   | Nothing about the package changed; heretix-api just stopped reporting it (a rejected CVE, a corrected range, or a broken data load) | Waits: the alert stays open with a note in its detail panel, and is resolved if it is still unreported about three days after it was first missed and heretix-api has loaded the finding's sources again since then (with heretix-api 0.11.0 or later) | "Auto-resolved: no longer reported by heretix-api" |
 
