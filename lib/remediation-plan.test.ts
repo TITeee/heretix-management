@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, it, expect } from "vitest"
 import { buildRemediationPlan } from "./remediation"
 import { buildPlanDocument, isSafeToken, type OsUpdateItem, type PlanAlert, type PlanAsset, type PlanPackage } from "./remediation-plan"
@@ -230,7 +234,7 @@ describe("renderPlanScript", () => {
       [alert({}), alert({ externalId: "CVE-2026-2", packageName: "zlib1g", sourcePackage: "zlib", fixedVersion: "1:1.3-1" })],
       [pkg({}), pkg({ name: "zlib1g", sourcePackage: "zlib", version: "1:1.2-1", sourceVersion: "1:1.2-1" })],
     ))
-    expect(sh.match(/^apt-get update$/gm)).toHaveLength(1)
+    expect(sh.match(/^\s*apt-get update\b/gm)).toHaveLength(1)
     expect(sh.match(/^p=\$\(installed /gm)).toHaveLength(2)
   })
 
@@ -245,7 +249,44 @@ describe("renderPlanScript", () => {
   it("says a kernel was updated only when the kernel step updated one", () => {
     const sh = renderPlanScript(doc([alert({})], [pkg({})]))
     expect(sh).toContain('if [ "$kernel" = 1 ]; then echo "A kernel package was updated')
-    expect(sh).not.toMatch(/^\s*kernel=1$/m)
+    expect(sh).not.toMatch(/; then kernel=1;/)
+  })
+
+  it("goes on after a step that fails, and ends with 1", () => {
+    // Runs the script with stand-ins for the package manager: the first step's update fails.
+    const el9 = { ecosystem: "AlmaLinux:9" }
+    const d = doc(
+      [
+        alert({ ...el9, packageName: "nss", sourcePackage: "nss", packageVersion: "1-1.el9", fixedVersion: "0:1-2.el9" }),
+        alert({ ...el9, externalId: "CVE-2026-2", packageName: "tar", sourcePackage: "tar", packageVersion: "1-1.el9", fixedVersion: "0:1-2.el9" }),
+      ],
+      [pkg({ ...el9, name: "nss", sourcePackage: "nss", version: "1-1.el9" }), pkg({ ...el9, name: "tar", sourcePackage: "tar", version: "1-1.el9" })],
+    )
+    const bin = mkdtempSync(join(tmpdir(), "plan-script-"))
+    const command = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    command("id", "echo 0")
+    command("hostname", "echo web-01")
+    command("rpm", `case "$1" in --eval) echo 0 ;; *) [ "$2" = --quiet ] || echo 0:1-2.el9 ;; esac`)
+    const run = (mode: string) =>
+      spawnSync("sh", ["-c", renderPlanScript(d)], { encoding: "utf8", env: { NODE_ENV: "test", PATH: `${bin}:/usr/bin:/bin`, MODE: mode } })
+    try {
+      command("dnf", `echo "dnf $*"; case "$*" in *nss*) exit 1 ;; *check-update*) exit 100 ;; esac`)
+      for (const [mode, did] of [["apply", "dnf upgrade -y tar"], ["check", "dnf check-update tar"]]) {
+        const failed = run(mode)
+        expect(failed.stderr, mode).toMatch(/^FAILED: \d\. .*nss/m)
+        expect(failed.stderr, mode).not.toMatch(/^FAILED: .*tar/m)
+        expect(failed.stdout, mode).toContain(did)
+        expect(failed.status, mode).toBe(1)
+      }
+      command("dnf", `case "$*" in *check-update*) exit 100 ;; esac`)
+      for (const mode of ["apply", "check"]) {
+        const ok = run(mode)
+        expect(ok.stderr, mode).toBe("")
+        expect(ok.status, mode).toBe(0)
+      }
+    } finally {
+      rmSync(bin, { recursive: true })
+    }
   })
 
   it("keeps line breaks in data out of the script", () => {
@@ -299,7 +340,7 @@ describe("the check after an rpm or apk update", () => {
     const d = doc([alert({ ...kernel, packageName: "kernel-core", packageVersion: "5.14.0-1.el9", fixedVersion: "5.14.0-2.el9" })],
       [pkg({ ...kernel, name: "kernel-core", version: "5.14.0-1.el9" })])
     expect((d.items[0] as OsUpdateItem).packageFixes).toEqual([])
-    expect(renderPlanScript(d)).not.toContain("NOT FIXED")
+    expect(renderPlanScript(d)).not.toContain("NOT FIXED: ")
     expect(renderPlanScript(d)).toContain("uname -r")
   })
 })

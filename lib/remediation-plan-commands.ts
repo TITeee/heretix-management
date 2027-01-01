@@ -33,7 +33,7 @@ export type OsCommands = {
 /**
  * `pkgs` replaces the quoted package names, for the script: it passes `$p`, the ones a step found
  * installed (lib/remediation-plan-sh.ts), so a package removed since the scan is skipped instead
- * of an error that stops the script.
+ * of an error that fails the step.
  */
 export function osCommands(item: OsUpdateItem, pkgs = item.updatePackages.map(shQuote).join(" ")): OsCommands | null {
   if (!item.manager || item.updatePackages.length === 0) return null

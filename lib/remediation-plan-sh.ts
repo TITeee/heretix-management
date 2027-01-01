@@ -4,7 +4,9 @@
  * It is safe to run as it comes: by default it only shows what would change (MODE=check), it
  * stops on another host than the plan's, and it never restarts or reboots anything, only says
  * what to restart. MODE=apply updates and then checks the versions (a kernel's only after the
- * reboot, by hand), exiting 1 when one did not reach its fix. The rest of the plan (dependencies,
+ * reboot, by hand). A step that fails is said and the next ones still run: one package a
+ * repository does not offer must not hold back the other updates. It exits 1 when a step failed or
+ * a package did not reach its fix. The rest of the plan (dependencies,
  * products, no-fix findings) needs a person, so it is listed, not scripted: see the Markdown.
  *
  * POSIX sh, not bash, for Alpine. Names and versions are single-quoted and were checked by
@@ -18,8 +20,8 @@ type Manager = NonNullable<OsUpdateItem["manager"]>
 
 /**
  * Whether one package is installed, per package manager: a step updates only the ones that are,
- * so a package removed since the scan is skipped and said, instead of an error that stops dnf
- * (and every step after it) while apt would have gone on.
+ * so a package removed since the scan is skipped and said, instead of an error that fails dnf's
+ * whole step while apt would have gone on.
  */
 const INSTALLED_TEST: Record<Manager, string> = {
   apt: `dpkg-query -W -f='\${Status}' "$1" 2>/dev/null | grep -q ' installed$'`,
@@ -29,6 +31,11 @@ const INSTALLED_TEST: Record<Manager, string> = {
 
 /** The package lists' refresh, run once at the top instead of in every step. */
 const REFRESH: Partial<Record<Manager, string>> = { apt: "apt-get update", apk: "apk update" }
+
+/** A command whose failure is said, as `what`, and makes the script end with 1, not stop. */
+function orFail(command: string, what: string): string {
+  return `${command} || fail ${shQuote(printable(what))}`
+}
 
 /** A comment line that nothing in the text can end. */
 function comment(text: string): string {
@@ -57,7 +64,8 @@ export function renderPlanScript(doc: PlanDocument): string {
     comment("MODE=apply updates the packages, then checks the versions where it can."),
     comment("It never restarts or reboots: what to restart is printed at the end."),
     comment("It stops on any host but the plan's; FORCE=1 runs it anyway."),
-    "set -eu",
+    // No -e: a failing command must not stop the steps after it, so each says so itself (orFail).
+    "set -u",
     'MODE="${MODE:-check}"',
     'case "$MODE" in check|apply) ;; *) echo "MODE must be check or apply" >&2; exit 2 ;; esac',
     '[ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 2; }',
@@ -68,6 +76,7 @@ export function renderPlanScript(doc: PlanDocument): string {
     "fi",
     "failed=0",
     "kernel=0",
+    'fail() { echo "FAILED: $1" >&2; failed=1; }',
     "",
   ]
 
@@ -83,7 +92,7 @@ export function renderPlanScript(doc: PlanDocument): string {
       "  done",
       "}",
     )
-    for (const m of managers) if (REFRESH[m]) out.push(REFRESH[m]!)
+    for (const m of managers) if (REFRESH[m]) out.push(orFail(REFRESH[m]!, `${REFRESH[m]} (the package lists may be old)`))
     out.push("")
   }
 
@@ -95,6 +104,7 @@ export function renderPlanScript(doc: PlanDocument): string {
     // lists were refreshed once above.
     const cmd = osCommands(item, "$p")!
     const refresh = (lines: string[]) => lines.filter((l) => !Object.values(REFRESH).includes(l))
+    const step = `${i + 1}. ${item.title}`
     const target = item.upgradeTo.map((u) => `${u.from} -> ${u.version}`).join(", ")
     out.push(comment(`${i + 1}. ${item.title}: ${item.alerts.length} finding(s); ${target}`))
     for (const c of item.checks.filter((c) => c.level !== "ok")) out.push(comment(`   ${c.level}: ${c.text}`))
@@ -103,10 +113,12 @@ export function renderPlanScript(doc: PlanDocument): string {
     out.push('if [ -z "$p" ]; then')
     out.push("  echo 'None of these packages is installed any more: nothing to update.'")
     out.push('elif [ "$MODE" = check ]; then')
-    for (const c of refresh(cmd.check)) out.push(`  ${c}`)
+    for (const c of refresh(cmd.check)) out.push(`  ${orFail(c, step)}`)
     out.push("else")
-    for (const c of refresh(cmd.apply)) out.push(`  ${c}`)
-    if (item.reboot) out.push("  kernel=1")
+    const [apply, ...rest] = refresh(cmd.apply)
+    if (rest.length > 0) throw new Error("a step has one update command")
+    if (item.reboot) out.push(`  if ${apply}; then kernel=1; else fail ${shQuote(printable(step))}; fi`)
+    else out.push(`  ${orFail(apply, step)}`)
     for (const c of cmd.verify) out.push(`  ${c}`)
     out.push("fi", "")
   })
@@ -118,6 +130,7 @@ export function renderPlanScript(doc: PlanDocument): string {
   if (unknownRestart) out.push('  echo "Which services use the other packages is not known: see needs-restarting -s (dnf) or needrestart -r l (apt)."')
   out.push('  echo "Then collect this host again and scan it in heretix-management."')
   out.push("fi")
+  out.push(`if [ "$failed" != 0 ]; then echo "Not everything went well: see FAILED and NOT FIXED above." >&2; fi`)
   if (others > 0) out.push(`echo ${shQuote(`${others} more step(s) of the plan are not OS updates on this host: see the Markdown plan.`)}`)
   out.push('exit "$failed"', "")
   return out.join("\n")
