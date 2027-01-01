@@ -406,7 +406,10 @@ function changeOf(item: PlanItem): Record<string, unknown> {
     case "no_fix":
       return { fixStatus: item.fixStatus, notDependedOn: item.notDependedOn.slice(0, MAX_LISTED), notInUse: item.notInUse.slice(0, MAX_LISTED) }
     default:
-      return { ecosystem: item.ecosystem, directDependencies: item.roots.slice(0, MAX_LISTED), upgradeTo: item.upgradeTo.slice(0, MAX_LISTED) }
+      return {
+        ecosystem: item.ecosystem, directDependencies: item.roots.slice(0, MAX_LISTED),
+        packages: item.packages.slice(0, MAX_LISTED), upgradeTo: item.upgradeTo.slice(0, MAX_LISTED),
+      }
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { buildRemediationPlan, compareAlertUrgency, isOsEcosystem, sourcePackageToShow, type RemediationAlertInput, type RemediationPackageInput } from "./remediation"
+import { buildRemediationPlan, compareAlertUrgency, isOsEcosystem, sourcePackageToShow, splitReleaseTargets, targetFor, type RemediationAlertInput, type RemediationPackageInput } from "./remediation"
 
 let seq = 0
 function alert(overrides: Partial<RemediationAlertInput>): RemediationAlertInput {
@@ -146,6 +146,96 @@ describe("buildRemediationPlan", () => {
       alert({ packageName: "pip", packageVersion: "23.0", ecosystem: "PyPI", fixedVersion: "23.3" }),
     ], [pkg("stdlib", "go1.22.1", null, [], "Go"), pkg("pip", "23.0", null, [], "PyPI")])
     expect(plan.actions.map((a) => [a.kind, a.target]).sort()).toEqual([["go_rebuild", "stdlib"], ["package_update", "pip"]])
+  })
+
+  describe("Java libraries of one release", () => {
+    const java = (packageName: string, packageVersion: string, fixedVersion: string | null, more: Partial<RemediationAlertInput> = {}) =>
+      alert({ ecosystem: "Maven", packageName, packageVersion, fixedVersion, ...more })
+    const shown = (alerts: RemediationAlertInput[], packages: RemediationPackageInput[] = []) =>
+      buildRemediationPlan(alerts, packages).actions.map((a) => [a.target, ...a.upgradeTo.map((u) => `${u.package} ${u.from} > ${u.version}`)])
+
+    it("are one change, to the highest version any of them needs", () => {
+      const alerts = [
+        java("org.apache.tomcat:tomcat-catalina", "10.1.16", "10.1.58"),
+        java("org.apache.tomcat:tomcat-catalina", "10.1.16", "10.1.9"),
+        java("org.apache.tomcat:tomcat-coyote", "10.1.16", "10.1.55", { isKev: true }),
+        java("org.apache.tomcat:tomcat-coyote", "10.1.16", null),
+      ]
+      const plan = buildRemediationPlan(alerts, [])
+      expect(shown(alerts)).toEqual([["org.apache.tomcat 10.1.16 (2 packages)", "org.apache.tomcat 10.1.16 > 10.1.58"]])
+      expect(plan.actions[0]).toMatchObject({ kind: "package_update", kev: 1, packages: ["org.apache.tomcat:tomcat-catalina", "org.apache.tomcat:tomcat-coyote"] })
+      expect(plan.actions[0].alertIds).toEqual(alerts.slice(0, 3).map((a) => a.id))
+      expect(plan.noFix[0].alertIds).toEqual([alerts[3].id])
+    })
+
+    it("name the library whose fix is in another major version, so the rest does not seem to need it", () => {
+      const spring = [
+        java("org.springframework:spring-web", "5.3.6", "6.0.0"),
+        java("org.springframework:spring-web", "5.3.6", "5.3.38"),
+        java("org.springframework:spring-webmvc", "5.3.6", "5.3.42"),
+        java("org.springframework:spring-core", "5.3.6", "5.3.14"),
+      ]
+      const plan = buildRemediationPlan(spring, [])
+      expect(plan.actions).toHaveLength(1)
+      expect(plan.actions[0].upgradeTo).toEqual([
+        { package: "org.springframework", from: "5.3.6", version: "5.3.42" },
+        { package: "org.springframework:spring-web", from: "5.3.6", version: "6.0.0" },
+      ])
+      expect(targetFor(plan.actions[0], spring[0])?.version).toBe("6.0.0")
+      expect(targetFor(plan.actions[0], spring[2])?.version).toBe("5.3.42")
+      // No fix in the installed major version: the next one up is the target.
+      expect(shown([java("io.netty:a", "1.0", "2.5"), java("io.netty:b", "1.0", "3.1"), java("io.netty:c", "1.0", "2.7")]))
+        .toEqual([["io.netty 1.0 (3 packages)", "io.netty 1.0 > 2.7", "io.netty:b 1.0 > 3.1"]])
+    })
+
+    it("are not grouped for a project not known to release its libraries together, which would give a version one of them never had", () => {
+      // There is no commons-text 1.26.0, and bootstrap 3.5.0 was never released.
+      expect(shown([
+        java("org.apache.commons:commons-text", "1.9", "1.10.0"), java("org.apache.commons:commons-compress", "1.9", "1.26.0"),
+        java("org.webjars:jquery", "3.4.1", "3.5.0"), java("org.webjars:bootstrap", "3.4.1", "3.4.2"),
+      ]).sort()).toEqual([
+        ["org.apache.commons:commons-compress", "org.apache.commons:commons-compress 1.9 > 1.26.0"],
+        ["org.apache.commons:commons-text", "org.apache.commons:commons-text 1.9 > 1.10.0"],
+        ["org.webjars:bootstrap", "org.webjars:bootstrap 3.4.1 > 3.4.2"],
+        ["org.webjars:jquery", "org.webjars:jquery 3.4.1 > 3.5.0"],
+      ])
+      // A groupId that only starts like a listed one is another project.
+      expect(shown([java("io.netty.evil:a", "1", "2"), java("io.netty.evil:b", "1", "2")])).toHaveLength(2)
+    })
+
+    it("have their targets taken apart only for a release on several major versions", () => {
+      const t = (pkg: string, from: string, version: string) => ({ package: pkg, from, version })
+      expect(splitReleaseTargets([t("org.springframework", "5.3.6", "5.3.42"), t("org.springframework:spring-web", "5.3.6", "6.0.0")]))
+        .toEqual({ version: "5.3.42", others: [{ name: "spring-web", version: "6.0.0" }] })
+      expect(splitReleaseTargets([])).toBeNull()
+      expect(splitReleaseTargets([t("org.springframework", "5.3.6", "5.3.42")])).toBeNull()
+      // Two installed versions of one package, and the packages under a direct dependency.
+      expect(splitReleaseTargets([t("g:a", "1.0", "1.1"), t("g:a", "2.0", "2.1")])).toBeNull()
+      expect(splitReleaseTargets([t("lodash", "4.0", "4.1"), t("minimist", "1.0", "1.2")])).toBeNull()
+    })
+
+    it("are apart when the version, the groupId or the ecosystem differs, and one alone keeps its name", () => {
+      const rows = shown([
+        java("io.netty:netty-codec", "4.1.1", "4.1.9"), java("io.netty:netty-common", "4.1.1", "4.1.8"),
+        java("io.netty:netty-codec", "4.1.2", "4.1.9"), java("io.netty:netty-common", "4.1.2", "4.1.8"),
+        java("io.netty:netty-handler", "4.1.3", "4.1.9"),
+        java("io.netty.incubator:codec", "4.1.1", "4.1.9"),
+        java("com.h2database:h2", "1.4.200", "2.0.206"), java("com.h2database:h2", "2.1.1", "2.1.210"),
+        alert({ ecosystem: "npm", packageName: "a:b", fixedVersion: "2" }), alert({ ecosystem: "npm", packageName: "a:c", fixedVersion: "2" }),
+      ]).map((r) => r[0]).sort()
+      expect(rows).toEqual([
+        "a:b", "a:c", "com.h2database:h2", "io.netty 4.1.1 (2 packages)", "io.netty 4.1.2 (2 packages)",
+        "io.netty.incubator:codec", "io.netty:netty-handler",
+      ])
+    })
+
+    it("stay under the dependency that is known to bring them in", () => {
+      const packages = [
+        pkg("org.springframework:spring-web", "5.3.6", true, [], "Maven"), pkg("org.springframework:spring-core", "5.3.6", true, [], "Maven"),
+      ]
+      expect(shown([java("org.springframework:spring-web", "5.3.6", "5.3.38"), java("org.springframework:spring-core", "5.3.6", "5.3.14")], packages).map((r) => r[0]))
+        .toEqual(["org.springframework:spring-web", "org.springframework:spring-core"])
+    })
   })
 
   it("puts a product registered by hand under product_update, whatever ecosystem its findings carry", () => {

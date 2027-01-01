@@ -215,6 +215,30 @@ describe("renderPlanMarkdown: a large group", () => {
   })
 })
 
+describe("buildPlanDocument: Java libraries of one release", () => {
+  it("is one step whose targets cover every finding, with the major version change named", () => {
+    const java = (packageName: string, fixedVersion: string) =>
+      ({ alert: alert({ ecosystem: "Maven", sourcePackage: null, packageName, packageVersion: "5.3.6", fixedVersion }), pkg: pkg({ ecosystem: "Maven", source: "jar", sourcePackage: null, name: packageName, version: "5.3.6", direct: null }) })
+    const all = [java("org.springframework:spring-web", "6.0.0"), java("org.springframework:spring-webmvc", "5.3.42")]
+    const d = doc(all.map((j) => j.alert), all.map((j) => j.pkg))
+    expect(d.items.map((i) => i.title)).toEqual(["Update org.springframework 5.3.6 (2 packages)"])
+    expect(d.items[0].checks.map((c) => c.level)).toEqual(["ok", "warning"])
+    const md = renderPlanMarkdown(d)
+    expect(md).toContain("org.springframework: 5.3.6 to **5.3.42** or later")
+    expect(md).toContain("org.springframework:spring-web: 5.3.6 to **6.0.0** or later")
+  })
+
+  it("names every library, even one whose findings are past the rows of the table", () => {
+    const spring = (packageName: string, cvssScore: number) => alert({ ecosystem: "Maven", sourcePackage: null, packageName, packageVersion: "5.3.6", fixedVersion: "5.3.42", cvssScore, severity: null })
+    const all = [...Array.from({ length: 120 }, () => spring("org.springframework:spring-web", 9)), spring("org.springframework:spring-core", 2)]
+    const md = renderPlanMarkdown(doc(all, []))
+    expect(md).not.toContain("| org.springframework:spring-core")
+    expect(md).toContain("Packages of this release with findings, updated together: org.springframework:spring-core, org.springframework:spring-web.")
+    // One library is named by its title already.
+    expect(renderPlanMarkdown(doc([all[0]], []))).not.toContain("updated together")
+  })
+})
+
 describe("renderPlanScript", () => {
   it("checks by default, stops on another host, and never restarts or reboots", () => {
     const sh = renderPlanScript(doc([alert({})], [pkg({})]))

@@ -67,6 +67,25 @@ describe("/api/assets/[id]/remediation", () => {
     expect(page.alerts.map((a: { id: string }) => a.id)).toEqual([accepted.id])
   })
 
+  it("gives the Java libraries of one release as one group, open or accepted, whose alerts are read by its key", async () => {
+    const { asset } = await setup()
+    const base = { assetId: asset.id, ecosystem: "Maven", sources: ["osv"], packageVersion: "10.1.16", fixedVersion: "10.1.55" }
+    const open = [], accepted = []
+    for (const [i, name] of ["tomcat-catalina", "tomcat-coyote"].entries()) {
+      const packageName = `org.apache.tomcat:${name}`
+      open.push((await prisma.alert.create({ data: { ...base, packageName, externalId: `CVE-2026-310${i}` } })).id)
+      accepted.push((await prisma.alert.create({ data: { ...base, packageName, externalId: `CVE-2026-320${i}`, status: "ignored", ignoreReason: "accepted_risk" } })).id)
+    }
+    const body = await (await GET(new NextRequest("http://localhost"), params(asset.id))).json()
+    const group = body.plan.actions.find((a: { kind: string }) => a.kind === "package_update")
+    expect(group).toMatchObject({ target: "org.apache.tomcat 10.1.16 (2 packages)", count: 2 })
+    expect(body.acceptedWithFix).toMatchObject([{ target: "org.apache.tomcat 10.1.16 (2 packages)", count: 2 }])
+    for (const [section, key, ids] of [["actions", group.key, open], ["accepted", body.acceptedWithFix[0].key, accepted]] as const) {
+      const page = await (await GET_ALERTS(alertsRequest(asset.id, section, key), params(asset.id))).json()
+      expect(page.alerts.map((a: { id: string }) => a.id).sort()).toEqual([...ids].sort())
+    }
+  })
+
   it("accepts only open no-fix alerts of this asset, marking them to reopen once fixed", async () => {
     const { asset, fixable, noFix, resolved } = await setup()
     const res = await POST(

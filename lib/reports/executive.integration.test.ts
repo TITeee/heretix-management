@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import { prisma } from "@/lib/db"
 import { resetDb } from "@/lib/test-utils/db"
-import { buildExecutiveReport } from "./executive"
+import { buildRemediationPlan } from "@/lib/remediation"
+import { buildExecutiveReport, firstChange } from "./executive"
 import { openAt } from "./history"
 
 // October 2026 is the period; September the one before it.
@@ -284,3 +285,17 @@ describe("executive report", () => {
   })
 })
 
+describe("firstChange", () => {
+  const java = (id: string, name: string, fixedVersion: string) => ({
+    id, packageName: `org.springframework:${name}`, packageVersion: "5.3.6", ecosystem: "Maven", sourcePackage: null, fixedVersion,
+    fixStatus: null, distroPriority: null, severity: "HIGH", cvssScore: 8, isKev: false,
+  })
+
+  it("names every version a Java release needs, since the first alone does not resolve its findings", () => {
+    expect(firstChange(buildRemediationPlan([java("a", "spring-web", "6.0.0"), java("b", "spring-core", "5.3.42")], [])))
+      .toMatchObject({ target: "org.springframework 5.3.6 (2 packages)", version: "5.3.42 (spring-web: 6.0.0)", alerts: 2 })
+    expect(firstChange(buildRemediationPlan([java("a", "spring-web", "5.3.38")], [])))
+      .toMatchObject({ target: "org.springframework:spring-web", version: "5.3.38" })
+    expect(firstChange(undefined)).toBeNull()
+  })
+})

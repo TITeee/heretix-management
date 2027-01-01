@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db"
 import type { CountUnit } from "@/lib/count-unit"
 import { loadOpenPlan } from "@/lib/remediation-data"
-import type { RemediationAction, RemediationKind, RemediationPlan } from "@/lib/remediation"
+import { splitReleaseTargets, type RemediationAction, type RemediationKind, type RemediationPlan } from "@/lib/remediation"
 import { getScanStatuses } from "@/lib/scan-status"
 import { DEFAULT_SLA_CONFIG, type SlaConfig, type SlaMode } from "@/lib/sla"
 import { INTERNET_FACING_TAG } from "@/lib/default-tags"
@@ -186,7 +186,12 @@ export function firstChange(plan: RemediationPlan | undefined): ChangeToMake | n
   // Actions come most urgent first (KEV, then severity), as on the Remediation tab.
   const a: RemediationAction | undefined = plan?.actions[0]
   if (!a) return null
-  return { kind: a.kind, target: a.target, version: a.upgradeTo[0]?.version ?? null, alerts: a.alertIds.length, kev: a.kev }
+  // "5.3.42 (spring-web: 6.0.0)", as on the tab: the first version alone would not resolve them all.
+  const split = splitReleaseTargets(a.upgradeTo)
+  const version = split
+    ? `${split.version} (${split.others.map((o) => `${o.name}: ${o.version}`).join(", ")})`
+    : a.upgradeTo[0]?.version ?? null
+  return { kind: a.kind, target: a.target, version, alerts: a.alertIds.length, kev: a.kev }
 }
 
 async function loadPlans(assetIds: string[]): Promise<Map<string, RemediationPlan>> {

@@ -138,6 +138,7 @@ function dependency(item: DependencyItem): string {
   if (item.kind === "via_direct") out.push(`The vulnerable packages come in through the direct dependencies **${item.roots.map(mdText).join(", ")}**. Upgrading them is the change; the versions the vulnerable packages must reach:`)
   else if (item.kind === "go_rebuild") out.push("The findings are in the Go standard library compiled into the binaries: rebuild them with a newer Go.")
   else out.push(`Ecosystem: ${mdText(item.ecosystem)}.`)
+  if (item.kind === "package_update" && item.packages.length > 1) out.push(`Packages of this release with findings, updated together: ${item.packages.map(mdText).join(", ")}.`)
   out.push(upgrades(item))
   out.push("This change is made in the project that builds the asset, then the asset is collected and scanned again.")
   return out.join("\n\n")

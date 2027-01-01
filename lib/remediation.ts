@@ -65,7 +65,7 @@ type GroupStats = {
 export type RemediationAction = GroupStats & {
   key: string
   kind: RemediationKind
-  /** What to change: the source package, direct dependency, or package name. */
+  /** What to change: the source package, direct dependency, package name, or Java release (javaRelease). */
   target: string
   /** For via_direct: the direct dependencies pulling the findings in. */
   roots: string[]
@@ -75,6 +75,8 @@ export type RemediationAction = GroupStats & {
    * It is taken per installed version because two copies of a package can sit on different
    * release lines (2.0.2 and 5.0.9 each have their own target), and per package because the
    * findings of a via_direct group are in different packages. Usually this is a single entry.
+   * A Java release has one for the release, named by its groupId, and one for each package that
+   * has to go to another major version.
    */
   upgradeTo: { package: string; from: string; version: string }[]
   /** Distinct vulnerable packages inside. */
@@ -255,6 +257,107 @@ function upgradeTargets(kind: RemediationKind, candidates: FixCandidate[]): Reme
     .map(({ flavor, ...entry }) => entry)
 }
 
+/**
+ * The Java projects known to publish all their libraries together, by groupId. A groupId alone does
+ * not say so: org.apache.commons, org.webjars or org.bouncycastle hold libraries with versions of
+ * their own, and one target for two of them can be a version that one never had (commons-text has
+ * no 1.26.0). A project not listed here only keeps one change per library.
+ *
+ * To add one, check on Maven Central that a fixed version of any of its libraries is a release of
+ * the others as well.
+ */
+const JAVA_RELEASED_TOGETHER = new Set([
+  "ch.qos.logback",
+  "com.fasterxml.jackson.core",
+  "com.fasterxml.jackson.dataformat",
+  "com.google.protobuf",
+  "io.micrometer",
+  "io.micronaut",
+  "io.netty",
+  "io.projectreactor.netty",
+  "io.undertow",
+  "io.vertx",
+  "org.apache.cxf",
+  "org.apache.logging.log4j",
+  "org.apache.pdfbox",
+  "org.apache.poi",
+  "org.apache.shiro",
+  "org.apache.sshd",
+  "org.apache.struts",
+  "org.apache.tika",
+  "org.apache.tomcat",
+  "org.apache.tomcat.embed",
+  "org.apache.wicket",
+  "org.codehaus.groovy",
+  "org.eclipse.jetty",
+  "org.eclipse.jetty.http2",
+  "org.infinispan",
+  "org.springframework",
+  "org.springframework.ai",
+  "org.springframework.boot",
+  "org.springframework.integration",
+  "org.springframework.security",
+  "org.springframework.ws",
+  "org.thymeleaf",
+  "tools.jackson.core",
+])
+
+/**
+ * The release a Java library came out with: its groupId and version, when its project publishes its
+ * libraries together (Tomcat's tomcat-catalina and tomcat-coyote, Spring's spring-web and
+ * spring-core), so that those of one version are updated together as well. null for the rest.
+ */
+function javaRelease(p: { ecosystem: string; packageName: string; packageVersion: string }): { groupId: string; key: string } | null {
+  const colon = p.packageName.indexOf(":")
+  if (p.ecosystem !== "Maven" || colon <= 0) return null
+  const groupId = p.packageName.slice(0, colon)
+  if (!JAVA_RELEASED_TOGETHER.has(groupId)) return null
+  return { groupId, key: `${groupId}\u0000${p.packageVersion}` }
+}
+
+/** The major version, past an epoch or a "v"; null when the version does not start with a number. */
+export function majorOf(v: string): string | null {
+  return v.replace(/^\d+:/, "").match(/^v?(\d+)/)?.[1] ?? null
+}
+
+/**
+ * The versions a Java release goes to. Usually one, the highest any of its packages needs. A
+ * package with a fix only in another major version is listed on its own, or the whole release
+ * would seem to need that step (Spring 5.3: all fixed in 5.3.x but one finding, fixed in 6.0).
+ */
+function releaseTargets(groupId: string, candidates: FixCandidate[]): RemediationAction["upgradeTo"] {
+  const perPackage = upgradeTargets("via_direct", candidates)
+  const ordered = [...perPackage].sort((a, b) => compareVersions(a.version, b.version, "generic"))
+  // Every package is at the same version. Its own major version when a fix is in it, or the next one up.
+  const from = ordered[0].from
+  const main = majorOf((ordered.find((t) => majorOf(t.version) === majorOf(from)) ?? ordered[0]).version)
+  return [
+    { package: groupId, from, version: ordered.findLast((t) => majorOf(t.version) === main)!.version },
+    ...perPackage.filter((t) => majorOf(t.version) !== main),
+  ]
+}
+
+/**
+ * The targets of a Java release whose packages do not all stay on one major version, taken apart:
+ * the release's version and the packages that go elsewhere, by artifact name. null for other targets.
+ */
+export function splitReleaseTargets(targets: RemediationAction["upgradeTo"]): { version: string; others: { name: string; version: string }[] } | null {
+  const [release, ...others] = targets
+  if (others.length === 0) return null
+  const inRelease = `${release.package}:`
+  if (!others.every((t) => t.package.startsWith(inRelease))) return null
+  return { version: release.version, others: others.map((t) => ({ name: t.package.slice(inRelease.length), version: t.version })) }
+}
+
+/** The target that applies to one package of a group. */
+export function targetFor(
+  group: Pick<RemediationAction, "kind" | "upgradeTo">,
+  p: { packageName: string; packageVersion: string },
+): RemediationAction["upgradeTo"][number] | undefined {
+  const same = group.upgradeTo.filter((u) => u.from === p.packageVersion)
+  return same.find((u) => u.package === p.packageName) ?? (group.kind === "via_direct" ? undefined : same[0])
+}
+
 export function buildRemediationPlan(
   alerts: RemediationAlertInput[],
   packages: RemediationPackageInput[],
@@ -273,17 +376,29 @@ export function buildRemediationPlan(
   // Package row's (see lib/scan.ts), so packages are found by name + version.
   const packageByNameVersion = new Map(packages.map((p) => [`${p.name}\u0000${p.version}`, p]))
 
-  const actions = new Map<string, Omit<RemediationAction, "upgradeTo"> & { candidates: FixCandidate[]; packageSet: Set<string> }>()
+  const actions = new Map<string, Omit<RemediationAction, "upgradeTo"> & { candidates: FixCandidate[]; packageSet: Set<string>; release?: string }>()
   const noFix = new Map<string, NoFixGroup>()
 
-  const action = (kind: RemediationKind, target: string, roots: string[] = []) => {
-    const key = `${kind}\u0000${target}`
+  const action = (kind: RemediationKind, target: string, roots: string[] = [], key = `${kind}\u0000${target}`) => {
     let group = actions.get(key)
     if (!group) {
       group = { ...newStats(), key, kind, target, roots, packages: [], candidates: [], packageSet: new Set() }
       actions.set(key, group)
     }
     return group
+  }
+
+  // The findings to group by Java release once all are known: one package alone keeps its own name.
+  const java: { alert: RemediationAlertInput; release: { groupId: string; key: string } }[] = []
+  const add = (group: ReturnType<typeof action>, alert: RemediationAlertInput) => {
+    addToStats(group, alert)
+    group.candidates.push({
+      package: alert.packageName,
+      from: alert.packageVersion,
+      version: alert.fixedVersion!,
+      flavor: group.kind === "os_update" ? versionFlavor(alert.ecosystem) : "generic",
+    })
+    group.packageSet.add(alert.packageName)
   }
 
   for (const alert of alerts) {
@@ -327,24 +442,39 @@ export function buildRemediationPlan(
       } else if (alert.ecosystem === "Go" && alert.packageName === "stdlib") {
         group = action("go_rebuild", "stdlib")
       } else {
+        const release = javaRelease(alert)
+        if (release) {
+          java.push({ alert, release })
+          continue
+        }
         group = action("package_update", alert.packageName)
       }
     }
-    addToStats(group, alert)
-    group.candidates.push({
-      package: alert.packageName,
-      from: alert.packageVersion,
-      version: alert.fixedVersion,
-      flavor: group.kind === "os_update" ? versionFlavor(alert.ecosystem) : "generic",
-    })
-    group.packageSet.add(alert.packageName)
+    add(group, alert)
+  }
+
+  const packagesOf = new Map<string, Set<string>>()
+  for (const { alert, release } of java) {
+    const names = packagesOf.get(release.key)
+    if (names) names.add(alert.packageName)
+    else packagesOf.set(release.key, new Set([alert.packageName]))
+  }
+  for (const { alert, release } of java) {
+    const count = packagesOf.get(release.key)!.size
+    if (count === 1) {
+      add(action("package_update", alert.packageName), alert)
+      continue
+    }
+    const group = action("package_update", `${release.groupId} ${alert.packageVersion} (${count} packages)`, [], `package_update\u0000${release.key}`)
+    group.release = release.groupId
+    add(group, alert)
   }
 
   return {
     actions: [...actions.values()]
-      .map(({ candidates, packageSet, ...group }) => ({
+      .map(({ candidates, packageSet, release, ...group }) => ({
         ...group,
-        upgradeTo: upgradeTargets(group.kind, candidates),
+        upgradeTo: release ? releaseTargets(release, candidates) : upgradeTargets(group.kind, candidates),
         packages: [...packageSet].sort(),
       }))
       .sort(byUrgency),

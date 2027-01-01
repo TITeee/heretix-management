@@ -13,7 +13,7 @@
  * item says so instead.
  */
 import { fixStatusLabel } from "@/lib/fix-status"
-import { compareAlertUrgency, isOsEcosystem, type RemediationAction, type RemediationPlan } from "@/lib/remediation"
+import { compareAlertUrgency, isOsEcosystem, majorOf, targetFor, type RemediationAction, type RemediationPlan } from "@/lib/remediation"
 import { getAlertSeverityTier, type SeverityTier } from "@/lib/severity"
 import { compareVersions, versionFlavor, type VersionFlavor } from "@/lib/version-compare"
 import type { MicrosoftUpdate } from "@/lib/microsoft-updates"
@@ -131,6 +131,8 @@ export type DependencyItem = ItemBase & {
   ecosystem: string
   roots: string[]
   upgradeTo: RemediationAction["upgradeTo"]
+  /** The vulnerable packages inside: a Java release names only its groupId in the title and target. */
+  packages: string[]
 }
 
 export type ProductItem = ItemBase & {
@@ -215,11 +217,6 @@ export function restartText(services: string[]): string {
 // Loaded by nearly every process: restart everything that runs, or reboot.
 const WIDE = /^(glibc|glibc-common|libc6|libc-bin|musl|systemd|libsystemd0|openssl-libs|libssl\d.*|dbus.*)$/
 
-/** The upstream major version, past an epoch: "1:2.41-5" -> "2". */
-function majorOf(v: string): string | null {
-  return v.replace(/^\d+:/, "").match(/^v?(\d+)/)?.[1] ?? null
-}
-
 const TITLES: Record<PlanItem["kind"], (target: string) => string> = {
   os_update: (t) => `Update ${t}`,
   direct_upgrade: (t) => `Upgrade ${t}`,
@@ -247,7 +244,7 @@ function alertLine(a: PlanAlert): PlanAlertLine {
 function upgradeChecks(group: RemediationAction, alerts: PlanAlert[], flavor: VersionFlavor): Check[] {
   const checks: Check[] = []
   const short = alerts.filter((a) => {
-    const up = group.upgradeTo.find((u) => u.from === a.packageVersion && (group.kind !== "via_direct" || u.package === a.packageName))
+    const up = targetFor(group, a)
     return !up || !a.fixedVersion || compareVersions(up.version, a.fixedVersion, flavor) < 0
   })
   checks.push(short.length === 0
@@ -361,7 +358,7 @@ function dependencyItem(group: RemediationAction, alerts: PlanAlert[]): Dependen
   return {
     kind, key: group.key, section: "actions", title: TITLES[kind](group.target),
     alerts: alerts.map(alertLine), checks: upgradeChecks(group, alerts, "generic"),
-    ecosystem, roots: group.roots, upgradeTo: group.upgradeTo,
+    ecosystem, roots: group.roots, upgradeTo: group.upgradeTo, packages: group.packages,
   }
 }
 

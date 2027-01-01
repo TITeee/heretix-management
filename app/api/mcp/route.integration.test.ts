@@ -454,4 +454,16 @@ describe("get_remediation_plan", () => {
     expect(steps.find((x: { ecosystem?: string }) => x.ecosystem === "npm")).toMatchObject({ upgradeTo: [{ package: "lodash", version: "4.17.21" }] })
     expect(steps.find((x: { kind: string }) => x.kind === "os_update").image).toMatch(/base image/)
   })
+
+  it("names the libraries of a Java release, which its title only counts", async () => {
+    const app = await prisma.asset.create({ data: { name: "java", hostname: "java", assetType: "docker_image", osId: "debian", osVersionId: "12", osName: "Debian 12" } })
+    await prisma.alert.createMany({ data: ["tomcat-catalina", "tomcat-coyote"].map((name, i) => (
+      { assetId: app.id, packageName: `org.apache.tomcat:${name}`, packageVersion: "10.1.16", ecosystem: "Maven", externalId: `CVE-2026-400${i}`, sources: ["osv"], fixedVersion: "10.1.55" }
+    )) })
+    const { steps } = await call(await token(), "get_remediation_plan", { asset: "java" })
+    expect(steps).toMatchObject([{
+      title: "Update org.apache.tomcat 10.1.16 (2 packages)", packages: ["org.apache.tomcat:tomcat-catalina", "org.apache.tomcat:tomcat-coyote"],
+      upgradeTo: [{ package: "org.apache.tomcat", from: "10.1.16", version: "10.1.55" }], vulnerabilities: { total: 2 },
+    }])
+  })
 })
