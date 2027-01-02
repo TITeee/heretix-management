@@ -138,7 +138,9 @@ Every asset page (container image, host, or appliance) opens on a **Remediation*
 | Upgrade through direct dependencies | A vulnerable transitive package, under the direct dependencies that pull it in (from the SBOM's dependency graph). The version to raise them to is not worked out |
 | Rebuild Go binaries | Findings in Go's standard library (`stdlib`), fixed by building with a newer Go |
 | Update a product | A product registered by hand or by CSV import (appliance firmware, software outside a package manager), a Windows Server release from a heretix-cli SBOM, and Node.js or Python that heretix-cli found outside a package manager |
-| Update a package | A language package whose place in the dependency graph is unknown. For Java projects known to release their libraries together (Tomcat, Spring, Netty, Jackson, Logback and others), the libraries of one version are one change: "Update org.apache.tomcat 10.1.16 (7 packages)". A library whose fix is only in another major version is named behind the target: "Upgrade to 5.3.42 (spring-web: 6.0.0)" |
+| Update a package | A language package whose place in the dependency graph is unknown. For Java projects known to release their libraries together (Tomcat, Spring, Netty, Jackson, Logback and others), the libraries of one version are one change: "Update org.apache.tomcat 10.1.16 (7 packages)". A library whose fix is only in another major version is named behind the target: "Upgrade to 5.3.42 or later (spring-web: 6.0.0 or later)" |
+
+The version to upgrade to is the highest fixed version the advisories name, and always reads "or later": a project can skip that very version (Apache Tomcat went from 10.1.57 to 10.1.59), and heretix does not know which versions were released. Take the next one up.
 
 **Why an update is not on the host yet.** When `heretix-cli remediate` runs on a host, by hand or in the nightly run with `--apply kev`, it asks the host's repositories about every OS update of the plan, also those it does not apply. The change then says:
 

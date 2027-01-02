@@ -224,18 +224,21 @@ function AlertTable({ alerts: sorted, onSelect }: { alerts: ApiAlert[]; onSelect
  * "Upgrade to X" when every installed version goes to the same one; otherwise one line per
  * package and installed version ("2.0.2 to 2.1.7, 5.0.9 to 5.0.12"), since there is no single answer.
  * A Java release whose packages do not all stay on one major version names the others behind it:
- * "Upgrade to 5.3.42 (spring-web: 6.0.0)".
+ * "Upgrade to 5.3.42 or later (spring-web: 6.0.0 or later)".
+ *
+ * Always "or later": the target is the version the advisories name, and a project can skip that one
+ * (Apache Tomcat went from 10.1.57 to 10.1.59), so it may not be there to install.
  */
 function UpgradeTo({ targets }: { targets: RemediationActionSummary["upgradeTo"] }) {
   const version = (v: string) => <span className="font-mono font-semibold text-green-700 dark:text-green-400">{v}</span>
-  if (new Set(targets.map((t) => t.version)).size === 1) return <>Upgrade to {version(targets[0].version)}</>
+  if (new Set(targets.map((t) => t.version)).size === 1) return <>Upgrade to {version(targets[0].version)} or later</>
   const split = splitReleaseTargets(targets)
   if (split) {
     return (
       <>
-        Upgrade to {version(split.version)} (
+        Upgrade to {version(split.version)} or later (
         {split.others.map((t, i) => (
-          <span key={t.name}>{i > 0 && ", "}{t.name}: {version(t.version)}</span>
+          <span key={t.name}>{i > 0 && ", "}{t.name}: {version(t.version)} or later</span>
         ))}
         )
       </>
@@ -249,7 +252,8 @@ function UpgradeTo({ targets }: { targets: RemediationActionSummary["upgradeTo"]
           {i > 0 && ", "}
           {t.package} <span className="font-mono">{t.from}</span> to {version(t.version)}
         </span>
-      ))}
+      ))}{" "}
+      (or later)
     </>
   )
 }

@@ -117,7 +117,7 @@ export function buildMcpServer(actor: TokenActor): McpServer {
 
   server.registerTool("get_remediation_plan", {
     title: "Get an asset's remediation plan",
-    description: "What to update on an asset, most urgent first: per step the version to reach, how many vulnerabilities it fixes (KEV named), whether a reboot or service restarts follow, the earliest due date and how many are overdue; and the vulnerabilities with no fix.",
+    description: "What to update on an asset, most urgent first: per step the version to reach, how many vulnerabilities it fixes (KEV named), whether a reboot or service restarts follow, the earliest due date and how many are overdue; and the vulnerabilities with no fix. A version in upgradeTo is the lowest that fixes them: that one or later, as it may not have been released itself.",
     inputSchema: z.strictObject({ asset, page, limit: limit(30, 15) }),
     annotations: READ_ONLY,
   }, (input) => run(actor, "get_remediation_plan", input, () => getRemediationPlan(input)))

@@ -149,6 +149,8 @@ describe("POST /api/mcp: the protocol", () => {
     const { tools } = (await message(res)).result
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual(["get_alert", "get_remediation_plan", "list_assets", "search_alerts", "search_packages"])
     expect(tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true)
+    // The version a plan names may not have been released: an assistant must not insist on that one.
+    expect(tools.find((t: { name: string }) => t.name === "get_remediation_plan").description).toContain("that one or later")
   })
 
   it("answers a client of the 2025 versions, which starts with initialize", async () => {

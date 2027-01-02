@@ -293,9 +293,15 @@ describe("firstChange", () => {
 
   it("names every version a Java release needs, since the first alone does not resolve its findings", () => {
     expect(firstChange(buildRemediationPlan([java("a", "spring-web", "6.0.0"), java("b", "spring-core", "5.3.42")], [])))
-      .toMatchObject({ target: "org.springframework 5.3.6 (2 packages)", version: "5.3.42 (spring-web: 6.0.0)", alerts: 2 })
+      .toMatchObject({ target: "org.springframework 5.3.6 (2 packages)", version: "5.3.42 or later (spring-web: 6.0.0 or later)", alerts: 2 })
     expect(firstChange(buildRemediationPlan([java("a", "spring-web", "5.3.38")], [])))
-      .toMatchObject({ target: "org.springframework:spring-web", version: "5.3.38" })
+      .toMatchObject({ target: "org.springframework:spring-web", version: "5.3.38 or later" })
+    // Two copies on two release lines, and two that go to the same version.
+    const copy = (id: string, packageVersion: string, fixedVersion: string) => ({ ...java(id, "x", fixedVersion), packageName: "org.webjars:bootstrap", packageVersion })
+    expect(firstChange(buildRemediationPlan([copy("a", "3.4.0", "3.4.1"), copy("b", "4.0.0", "4.3.1")], [])))
+      .toMatchObject({ version: "3.4.1 or later (4.0.0: 4.3.1 or later)", alerts: 2 })
+    expect(firstChange(buildRemediationPlan([copy("a", "3.3.0", "3.4.1"), copy("b", "3.4.0", "3.4.1")], [])))
+      .toMatchObject({ version: "3.4.1 or later" })
     expect(firstChange(undefined)).toBeNull()
   })
 })

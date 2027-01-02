@@ -186,11 +186,15 @@ export function firstChange(plan: RemediationPlan | undefined): ChangeToMake | n
   // Actions come most urgent first (KEV, then severity), as on the Remediation tab.
   const a: RemediationAction | undefined = plan?.actions[0]
   if (!a) return null
-  // "5.3.42 (spring-web: 6.0.0)", as on the tab: the first version alone would not resolve them all.
-  const split = splitReleaseTargets(a.upgradeTo)
-  const version = split
-    ? `${split.version} (${split.others.map((o) => `${o.name}: ${o.version}`).join(", ")})`
-    : a.upgradeTo[0]?.version ?? null
+  // Every version it takes: "5.3.42 or later (spring-web: 6.0.0 or later)" for a Java release, and
+  // "3.4.1 or later (4.0.0: 4.3.1 or later)" for copies on two release lines. The first alone would
+  // not resolve them all, and "3.4.1 or later" would read as if the 4.0.0 copy were fine.
+  const [first] = a.upgradeTo
+  const others = splitReleaseTargets(a.upgradeTo)?.others
+    ?? a.upgradeTo.filter((t) => t.version !== first.version).map((t) => ({ name: t.from, version: t.version }))
+  const version = first
+    ? `${first.version} or later${others.length > 0 ? ` (${others.map((o) => `${o.name}: ${o.version} or later`).join(", ")})` : ""}`
+    : null
   return { kind: a.kind, target: a.target, version, alerts: a.alertIds.length, kev: a.kev }
 }
 
