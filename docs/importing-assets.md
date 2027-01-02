@@ -90,7 +90,7 @@ Limits to know:
    - **General**: a package name, version, and ecosystem, for software installed outside a package manager. At the top, **pick the product from heretix-api's catalog** (network devices, middleware, tools such as BIG-IP, Junos OS, GitLab, Jenkins) instead of typing a name. The package is then stored under the catalog's name with no ecosystem, and a search by that name asks only NVD and the CVE records, for exactly the vendor and product pairs shown under the entry: `Ivanti Automation` finds ivanti's `automation` and not nintex's. Products with a vendor-advisory list are picked under **Advisory**, which searches those advisories only. Without a catalog (an older heretix-api), or for a product not in it, type the name as before; the suggestions beside the box show the vendors, ecosystems and data sets that know each name.
    - **CPE**: a CPE 2.3 string.
    - **WordPress** (General, ecosystem `WordPress`): a site you cannot scan with heretix-cli (shared hosting). Name a plugin `plugin:<slug>`, a theme `theme:<slug>` and WordPress itself `core:wordpress`, where the slug is the directory under `wp-content/plugins` or `wp-content/themes`; heretix-cli names them the same way (`pkg:wordpress/plugin/<slug>@<version>`). Matched against the Wordfence feed, which heretix-api imports with an API key of its operator's own.
-3. **Run Scan**. After a firmware update, **Edit** the package's version and scan again.
+3. The asset is scanned as soon as the package is added, and the page updates when the scan is done. After a firmware update, **Edit** the package's version: that scans it again. While automatic scans are paused, use **Run Scan** after adding one.
 
 Packages added by hand carry a `manual` badge and can be edited or deleted.
 

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db"
 import { emptySeverityCounts } from "@/lib/severity"
 import { activeSeverityByAsset } from "@/lib/dashboard-data"
-import { getScanStatuses } from "@/lib/scan-status"
+import { getScanStatuses, scanNote } from "@/lib/scan-status"
+import { scanQueue } from "@/lib/scan-queue"
 import { silentBefore } from "@/lib/host-watch"
 import { scheduleState } from "@/lib/host-schedule"
 import { restartStates } from "@/lib/host-restart-data"
@@ -56,7 +57,7 @@ async function getAssets(unit: CountUnit) {
   return assets.map((a) => ({
     ...a,
     scannedAt: scanStatuses.get(a.id)?.lastSuccessAt ?? null,
-    scanFailed: scanStatuses.get(a.id)?.lastAttempt?.failed ?? false,
+    scanNote: scanNote(scanStatuses.get(a.id), scanQueue().stateOf(a.id)),
     schedule: scheduleState(a, silent),
     restart: restarts.get(a.id) ?? null,
     openAlerts: openMap.get(a.id) ?? emptySeverityCounts(),

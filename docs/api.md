@@ -19,7 +19,7 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | GET | `/api/assets/[id]/scan` | Whether a scan of the asset is under way: `{ "state": "waiting" \| "running" \| null }` |
 | POST | `/api/assets/[id]/scan` | Scan the asset. Returns `{ newAlerts, resolvedAlerts, heldAlerts }`; `heldAlerts` counts alerts the scan kept open because too many would have been resolved at once. **Token**: `scan` scope |
 | POST | `/api/assets/[id]/tags` | Add and remove the asset's tags: `{ "add": [tagIds], "remove": [tagIds] }` (either may be omitted). `add` takes asset tags only |
-| POST | `/api/assets/[id]/packages` | Add a manual package |
+| POST | `/api/assets/[id]/packages` | Add a manual package. The asset is then scanned in the background (`scan`: `queued`, or `paused` while automatic scans are) |
 | PATCH | `/api/assets/[id]/packages/[pkgId]` | Edit a manual package |
 | DELETE | `/api/assets/[id]/packages/[pkgId]` | Delete a manual package |
 | GET | `/api/assets/[id]/dependency-graph` | What depends on one vulnerable package: `?focus=<node id>` to start from (the most urgent by default), `?hops=` 1 to 8 (4), `?expand=<node ids>` (comma-separated) to draw every dependent of those nodes rather than the first eight. Returns the nodes it can start from (`targets`), the nodes and edges, and how many dependents are within the hops. OS packages are one node per source package |
@@ -73,8 +73,8 @@ The console's own routes under `/api`. All of them need a signed-in session, exc
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/search` | Vulnerability search, proxied to heretix-api |
-| GET | `/api/search/suggest` | Package and product name suggestions for Search, with the vendors, ecosystems and data sets each name is found under |
-| GET | `/api/catalog` | heretix-api's product catalog for the Add Package picker (`?q=`). `available: false` when heretix-api has none |
+| GET | `/api/search/suggest` | Package and product name suggestions for Search, with the vendors, ecosystems and data sets each name is found under. `unavailable: true` when heretix-api did not answer or refused the key |
+| GET | `/api/catalog` | heretix-api's product catalog for the Add Package picker (`?q=`). `available: false` when heretix-api has none, with `unavailable: true` when it did not answer or refused the key |
 | GET | `/api/packages` | Package names in the inventory (`?search=`, `?limit=`) |
 
 ## Settings

@@ -10,6 +10,7 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { id: "u1", email: "op@example.com", name: "Op", role: "operator" } }),
 }))
 // The rescan after an edit asks heretix-api; here it only has to be asked for.
+vi.mock("@/lib/scan-after-import", () => ({ queueScanAfterImport: vi.fn().mockResolvedValue({ queued: true }) }))
 vi.mock("@/lib/scan", () => ({ scanAsset: vi.fn().mockResolvedValue({ newAlerts: 0, resolvedAlerts: 0, heldAlerts: 0, cutPackages: 0 }) }))
 const mockedScan = vi.mocked(scanAsset)
 

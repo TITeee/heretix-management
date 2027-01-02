@@ -87,9 +87,14 @@ function buildLayout(data: DependencyGraphData): { nodes: Node[]; edges: Edge[] 
 }
 
 
-export function DependencyGraph({ assetId, initialFocus = null }: { assetId: string; initialFocus?: string | null }) {
+/** `version`: when the page was rendered. A new one (a scan ended, an alert was changed) reads the graph again. */
+export function DependencyGraph({ assetId, version, initialFocus = null }: { assetId: string; version: number; initialFocus?: string | null }) {
   const [data, setData] = useState<DependencyGraphData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  // Only the latest request may draw; and what was drawn last, to tell a refresh from a new view.
+  const latestRequest = useRef(0)
+  const lastView = useRef<string | null>(null)
   const [hops, setHops] = useState(4)
   // Which vulnerable package the graph starts from (null: the server's default, the most
   // urgent), and the nodes whose every dependent is drawn.
@@ -159,13 +164,26 @@ export function DependencyGraph({ assetId, initialFocus = null }: { assetId: str
       .finally(() => setAlertsLoading(false))
   }, [data, assetId])
 
-  const load = useCallback(async (h: number, f: string | null, x: string[]) => {
-    setLoading(true)
+  // `quiet`: the same view again. The graph stays on screen, with its zoom, until the new one is there.
+  const load = useCallback(async (h: number, f: string | null, x: string[], quiet = false) => {
+    const request = ++latestRequest.current
+    if (!quiet) setLoading(true)
     const q = new URLSearchParams({ hops: String(h) })
     if (f) q.set("focus", f)
     if (x.length > 0) q.set("expand", x.join(","))
-    const res = await fetch(`/api/assets/${assetId}/dependency-graph?${q}`)
-    const json: DependencyGraphData = await res.json()
+    let json: DependencyGraphData
+    try {
+      const res = await fetch(`/api/assets/${assetId}/dependency-graph?${q}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      json = await res.json()
+    } catch {
+      if (request !== latestRequest.current) return
+      setFailed(true)
+      setLoading(false)
+      return
+    }
+    if (request !== latestRequest.current) return
+    setFailed(false)
     setData(json)
     if (json.hasDepsData && json.nodes.length > 0) {
       const { nodes: n, edges: e } = buildLayout(json)
@@ -175,9 +193,24 @@ export function DependencyGraph({ assetId, initialFocus = null }: { assetId: str
     setLoading(false)
   }, [assetId, setNodes, setEdges])
 
-  useEffect(() => { load(hops, focus, expand); setSelectedNode(null) }, [load, hops, focus, expand])
+  useEffect(() => {
+    const view = JSON.stringify([assetId, hops, focus, expand])
+    const refresh = lastView.current === view
+    lastView.current = view
+    load(hops, focus, expand, refresh)
+    if (!refresh) setSelectedNode(null)
+  }, [load, assetId, hops, focus, expand, version])
 
   if (loading) return <div className="flex items-center justify-center h-96 text-muted-foreground text-sm">Loading dependency graph…</div>
+
+  if (failed) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 gap-3">
+        <p className="text-sm text-destructive">Failed to load the dependency graph.</p>
+        <Button variant="outline" size="sm" onClick={() => load(hops, focus, expand)}>Try Again</Button>
+      </div>
+    )
+  }
 
   if (!data?.hasDepsData) {
     return (

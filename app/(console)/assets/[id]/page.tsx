@@ -551,7 +551,7 @@ export default async function AssetDetailPage({
           </TabsContent>
         )}
         <TabsContent value="graph">
-          <Card><CardContent><DependencyGraphLoader assetId={id} initialFocus={focusParam} /></CardContent></Card>
+          <Card><CardContent><DependencyGraphLoader assetId={id} version={renderedAt} initialFocus={focusParam} /></CardContent></Card>
         </TabsContent>
       </UrlTabs>
     </div>

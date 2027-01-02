@@ -29,6 +29,19 @@ export function isScanStale(newestSuccessAt: Date | null, now: Date, thresholdMs
   return newestSuccessAt === null || now.getTime() - newestSuccessAt.getTime() > thresholdMs
 }
 
+/**
+ * What an asset's alert count leaves out, for the Assets list: a 0 of an asset never scanned, or
+ * whose last scan failed, is not "nothing found". A rescan under way is not said: the count of the
+ * scan before it stands.
+ */
+export type ScanNote = "not_scanned" | "scanning" | "failed"
+
+export function scanNote(status: Pick<ScanStatus, "lastSuccessAt" | "lastAttempt"> | undefined, queued: "waiting" | "running" | null): ScanNote | null {
+  if (!status?.lastSuccessAt && queued) return "scanning"
+  if (status?.lastAttempt?.failed) return "failed"
+  return status?.lastSuccessAt ? null : "not_scanned"
+}
+
 type Row = {
   assetId: string
   lastSuccessAt: Date | null

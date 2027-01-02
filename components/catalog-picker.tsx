@@ -47,6 +47,7 @@ export function CatalogPicker({
   compact = false,
   hint,
   className,
+  onUnavailable,
 }: {
   value: CatalogListing | null
   onChange: (entry: CatalogListing | null) => void
@@ -54,6 +55,8 @@ export function CatalogPicker({
   /** A line under the button, e.g. where to type the name instead. */
   hint?: string
   className?: string
+  /** Called with true when heretix-api did not answer, rather than having no catalog. Must be stable (a state setter). */
+  onUnavailable?: (unavailable: boolean) => void
 }) {
   const [available, setAvailable] = useState<boolean | null>(null)
   const [initial, setInitial] = useState<CatalogListing[]>([])
@@ -70,15 +73,16 @@ export function CatalogPicker({
     let cancelled = false
     fetch("/api/catalog")
       .then((r) => r.json())
-      .then((data: { available: boolean; entries: CatalogListing[] }) => {
+      .then((data: { available: boolean; unavailable?: boolean; entries: CatalogListing[] }) => {
         if (cancelled) return
+        if (data.unavailable) onUnavailable?.(true)
         setAvailable(data.available)
         setInitial(data.entries)
         setEntries(data.entries)
       })
       .catch(() => { if (!cancelled) setAvailable(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [onUnavailable])
 
   function handleChange(next: string) {
     setQuery(next)

@@ -66,6 +66,7 @@ export function PackageNameInput({
   placeholder,
   className,
   required,
+  onUnavailable,
 }: {
   value: string
   onChange: (value: string) => void
@@ -73,6 +74,8 @@ export function PackageNameInput({
   placeholder?: string
   className?: string
   required?: boolean
+  /** Told after each request whether heretix-api failed to answer it, so an empty list is not taken for "no such name". */
+  onUnavailable?: (unavailable: boolean) => void
 }) {
   const [suggestions, setSuggestions] = useState<PackageSuggestion[]>([])
   const [show, setShow] = useState(false)
@@ -103,6 +106,7 @@ export function PackageNameInput({
         const data = await res.json()
         if (requestId !== latestRequest.current) return
         setSuggestions(data.details ?? [])
+        onUnavailable?.(data.unavailable === true)
         setShow(true)
       } catch {
         // An aborted request was replaced by a newer one, which will set the list.

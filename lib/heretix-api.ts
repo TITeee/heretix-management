@@ -302,7 +302,7 @@ export async function suggestPackages(params: {
     { headers, signal: AbortSignal.timeout(10_000) }
   )
   if (!res.ok) {
-    throw new Error(`heretix-api suggest error: ${res.status}`)
+    throw new HeretixApiError(res.status, `heretix-api suggest error: ${res.status}`)
   }
   const data = await res.json()
   // A heretix-api that has `details` but not every field of it (it gained
@@ -364,6 +364,15 @@ export class HeretixApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
   }
+}
+
+/**
+ * Whether an error means heretix-api cannot be used as it is set up: no answer, a failure of its
+ * own, or a refused key. Not a request it turned down (400), something it does not have (404, an
+ * older version) or its rate limit (429, over in a minute).
+ */
+export function isApiUnavailable(err: unknown): boolean {
+  return !(err instanceof HeretixApiError) || ![400, 404, 429].includes(err.status)
 }
 
 // heretix-api limits each client to a number of requests per minute (1,200 by default) and
@@ -501,7 +510,7 @@ export async function listCatalog(params: { q?: string } = {}): Promise<CatalogL
     { headers, signal: AbortSignal.timeout(10_000) }
   )
   if (!res.ok) {
-    throw new Error(`heretix-api catalog error: ${res.status}`)
+    throw new HeretixApiError(res.status, `heretix-api catalog error: ${res.status}`)
   }
   const data = await res.json()
   if (!Array.isArray(data.entries)) throw new Error("heretix-api catalog error: no entries")

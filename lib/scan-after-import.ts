@@ -25,19 +25,24 @@ export function scanAuditDetail({ newAlerts, resolvedAlerts, heldAlerts, cutPack
  *
  * The queue is in memory. A scan still waiting when the server stops is not run; the next
  * scheduled scan covers it. A scan that fails is in the asset's scan history.
+ *
+ * A package added by hand is followed by the same scan: until it ran, the package would show no
+ * findings, which reads as "not affected". `cause` is what the audit log says started it.
  */
 export async function queueScanAfterImport(
   asset: { id: string; name: string; hostname: string },
   audit: { userId: string | null; userEmail: string },
+  cause: "an import" | "adding a package" = "an import",
 ): Promise<{ queued: true } | typeof SCAN_PAUSED> {
   if (await areAutoScansPaused()) return SCAN_PAUSED
-  if (scanQueue().stateOf(asset.id) !== "waiting") void scanInBackground(asset, audit)
+  if (scanQueue().stateOf(asset.id) !== "waiting") void scanInBackground(asset, audit, cause)
   return { queued: true }
 }
 
 async function scanInBackground(
   asset: { id: string; name: string; hostname: string },
   audit: { userId: string | null; userEmail: string },
+  cause: string,
 ): Promise<void> {
   try {
     // Asked again when its turn comes: someone may have paused scans while it waited.
@@ -46,9 +51,9 @@ async function scanInBackground(
     await createAuditLog({
       ...audit,
       action: "asset_scanned", target: asset.name || asset.hostname,
-      detail: `${scanAuditDetail(result)} (after an import)`,
+      detail: `${scanAuditDetail(result)} (after ${cause})`,
     })
   } catch (err) {
-    logger.warn("scan after an import failed", { assetId: asset.id, error: err instanceof Error ? err.message : String(err) })
+    logger.warn(`scan after ${cause} failed`, { assetId: asset.id, error: err instanceof Error ? err.message : String(err) })
   }
 }

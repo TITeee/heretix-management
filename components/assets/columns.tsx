@@ -14,6 +14,7 @@ import { ScheduleBadge } from "@/components/assets/schedule-badge"
 import { RestartBadges } from "@/components/assets/restart-badge"
 import { restartRank, type RestartState } from "@/lib/host-restart"
 import type { ScheduleState } from "@/lib/host-schedule"
+import type { ScanNote } from "@/lib/scan-status"
 
 function DeleteButton({ assetId, assetName }: { assetId: string; assetName: string }) {
   const router = useRouter()
@@ -36,8 +37,8 @@ export type AssetRow = {
   osId: string
   osName: string
   scannedAt: Date | null
-  /** The latest scan attempt failed (scannedAt is then the last one that worked). */
-  scanFailed: boolean
+  /** What the alert count leaves out; "failed": scannedAt is then the last scan that worked. */
+  scanNote: ScanNote | null
   /** Whether the host reports by itself every night (heretix-cli schedule), and when it last did. */
   schedule: ScheduleState
   scheduledSeenAt: Date | null
@@ -52,6 +53,22 @@ export type AssetRow = {
 }
 
 const SCHEDULE_ORDER: ScheduleState[] = ["stopped", "off", "report", "kev", "none"]
+
+/** The open alerts, or why there is no count to trust: a 0 must not stand for an asset nobody checked. */
+function OpenAlertsCell({ row }: { row: AssetRow }) {
+  const { scanNote: note, scannedAt, openAlerts } = row
+  const failed = note === "failed" && (
+    <Badge variant="destructive" className="font-normal" title={scannedAt
+      ? "The latest scan failed: the count is as the last successful scan left it"
+      : "No scan of this asset has succeeded yet"}>Scan failed</Badge>
+  )
+  const total = openAlerts.critical + openAlerts.high + openAlerts.medium + openAlerts.low + openAlerts.na
+  // Alerts can be there before a completed scan is on record: they are shown either way.
+  if (!scannedAt && total === 0) {
+    return failed || <span className="text-xs text-muted-foreground">{note === "scanning" ? "Scanning..." : "Not scanned yet"}</span>
+  }
+  return <span className="flex items-center gap-1.5"><SeverityCountBadges counts={openAlerts} />{failed}</span>
+}
 
 export const assetColumns: ColumnDef<AssetRow>[] = [
   {
@@ -161,7 +178,7 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
         Open Alerts <ArrowUpDown className="ml-1 h-3 w-3" />
       </Button>
     ),
-    cell: ({ row }) => <SeverityCountBadges counts={row.original.openAlerts} />,
+    cell: ({ row }) => <OpenAlertsCell row={row.original} />,
   },
   {
     accessorKey: "scannedAt",
@@ -180,7 +197,7 @@ export const assetColumns: ColumnDef<AssetRow>[] = [
     cell: ({ row }) => (
       <span className="flex items-center gap-1.5">
         {row.original.scannedAt ? new Date(row.original.scannedAt).toLocaleString("en-US") : "n/a"}
-        {row.original.scanFailed && <Badge variant="destructive" className="font-normal">Latest scan failed</Badge>}
+        {row.original.scanNote === "failed" && <Badge variant="destructive" className="font-normal">Latest scan failed</Badge>}
       </span>
     ),
   },

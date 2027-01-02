@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -76,6 +77,9 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
   const [cpeVersion, setCpeVersion] = useState("")
   const [cpeString, setCpeString] = useState("")
 
+  // heretix-api did not answer the catalog or the name suggestions.
+  const [suggestionsDown, setSuggestionsDown] = useState(false)
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -93,7 +97,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
     setVendor("fortinet"); setProduct(getProductsByVendor("fortinet")[0]); setAdvVersion("")
     setVulnCount(null)
     setCpeProduct(""); setCpeVersion(""); setCpeString("")
-    setError("")
+    setError(""); setSuggestionsDown(false)
     setOpen(true)
   }
 
@@ -121,6 +125,17 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
     }
   }
 
+  // The scan that follows runs in the background; the page says so and updates when it is done.
+  function added(body: { scan?: { paused?: boolean } } | null) {
+    setOpen(false)
+    if (body?.scan?.paused) {
+      toast.warning("Package added, but not scanned: automatic scans are paused. Run Scan checks it now.")
+    } else {
+      toast.success("Package added. The asset is being scanned.", { style: { background: "#0d9488", color: "#fff", border: "none" } })
+    }
+    router.refresh()
+  }
+
   async function handleAddGeneral() {
     if (!genName || !genVersion || !genEcosystemSelect) return
     setLoading(true); setError("")
@@ -135,8 +150,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
         setError(data.error ?? "Failed to add package.")
         return
       }
-      setOpen(false)
-      router.refresh()
+      added(await res.json().catch(() => null))
     } catch {
       setError("An unexpected error occurred.")
     } finally {
@@ -158,8 +172,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
         setError(data.error ?? "Failed to add package.")
         return
       }
-      setOpen(false)
-      router.refresh()
+      added(await res.json().catch(() => null))
     } catch {
       setError("An unexpected error occurred.")
     } finally {
@@ -181,8 +194,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
         setError(data.error ?? "Failed to add package.")
         return
       }
-      setOpen(false)
-      router.refresh()
+      added(await res.json().catch(() => null))
     } catch {
       setError("An unexpected error occurred.")
     } finally {
@@ -205,7 +217,7 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
           </TabsList>
 
           <TabsContent value="general" className="space-y-4 pt-4">
-            <CatalogPicker value={catalogEntry} onChange={pickCatalogEntry} hint="Or type the package name below." />
+            <CatalogPicker value={catalogEntry} onChange={pickCatalogEntry} onUnavailable={setSuggestionsDown} hint="Or type the package name below." />
             {!catalogEntry && (
             <div className="space-y-2">
               <label className="text-sm font-medium">Package Name <span className="text-destructive">*</span></label>
@@ -219,7 +231,14 @@ export function AddPackageDialog({ assetId }: { assetId: string }) {
                 onChange={setGenName}
                 ecosystem={genEcosystem || undefined}
                 placeholder="e.g. nginx"
+                onUnavailable={setSuggestionsDown}
               />
+              {/* A name that matches nothing adds fine and finds nothing, so a missing list has to be said. */}
+              {suggestionsDown && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Suggestions are not available: heretix-api could not be reached or refused the API key. Check Settings.
+                </p>
+              )}
             </div>
             )}
             <div className="space-y-2">

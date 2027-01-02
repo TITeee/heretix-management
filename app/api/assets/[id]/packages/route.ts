@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { readJsonBody } from "@/lib/request-body"
 import { demoModeBlocked } from "@/lib/demo-mode"
+import { queueScanAfterImport } from "@/lib/scan-after-import"
 
 export const POST = withApiErrorHandling("assets.packages.create", async (
   req: NextRequest,
@@ -48,5 +49,6 @@ export const POST = withApiErrorHandling("assets.packages.create", async (
     },
   })
 
-  return NextResponse.json(pkg, { status: 201 })
+  const scan = await queueScanAfterImport(asset, { userId: session.user.id, userEmail: session.user.email }, "adding a package")
+  return NextResponse.json({ ...pkg, scan }, { status: 201 })
 })

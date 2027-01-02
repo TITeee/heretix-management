@@ -8,6 +8,7 @@ import { generateApiToken, hashApiToken } from "@/lib/api-token"
 import { scanQueue } from "@/lib/scan-queue"
 import { POST as importSbom } from "@/app/api/assets/route"
 import { POST as importCsv } from "@/app/api/assets/import-csv/route"
+import { POST as addPackage } from "@/app/api/assets/[id]/packages/route"
 import { GET as scanState, POST as runScan } from "@/app/api/assets/[id]/scan/route"
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
@@ -139,6 +140,54 @@ describe("the scan after an import", () => {
     release()
     await settled(1)
     expect(await prisma.scanJob.count()).toBe(1)
+  })
+
+  describe("adding a package by hand", () => {
+    const add = (id: string, version: string) => addPackage(new NextRequest(`http://localhost/api/assets/${id}/packages`, {
+      method: "POST", body: JSON.stringify({ name: "lodash", version, ecosystem: "npm" }),
+    }), params(id))
+    const manual = (hostname = "fw") => prisma.asset.create({ data: { name: hostname, hostname, osId: "manual", osVersionId: "manual", osName: "Manual Asset" } })
+
+    it("is followed by a scan, so that it does not show as having no findings", async () => {
+      vi.mocked(batchSearch).mockResolvedValue([{
+        package: "lodash", version: "4.17.20", ecosystem: "npm",
+        vulnerabilities: [{ id: "CVE-2026-1", externalId: "CVE-2026-1", sources: ["osv"], severity: "HIGH", fixedVersion: "4.17.21" }],
+      }] as never)
+      const { id } = await manual()
+      const res = await add(id, "4.17.20")
+      expect(res.status).toBe(201)
+      expect(await res.json()).toMatchObject({ name: "lodash", scan: { queued: true } })
+      await settled(1)
+      expect(await prisma.scanJob.findMany()).toMatchObject([{ assetId: id, status: "completed" }])
+      expect(await prisma.alert.findMany({ where: { assetId: id } })).toMatchObject([{ externalId: "CVE-2026-1", packageVersion: "4.17.20" }])
+      expect((await prisma.auditLog.findFirst({ where: { action: "asset_scanned" } }))).toMatchObject({ userEmail: "u@example.com", detail: expect.stringContaining("(after adding a package)") })
+    })
+
+    it("cannot be used to fill the queue: many packages leave one scan waiting, which reads them all", async () => {
+      const release = holdSearches()
+      const { id } = await manual()
+      await add(id, "1.0.0")
+      await vi.waitFor(() => expect(batchSearch).toHaveBeenCalledTimes(1))
+      for (let i = 1; i <= 10; i++) expect((await add(id, `1.0.${i}`)).status).toBe(201)
+      expect(scanQueue().waiting).toBe(1)
+      release()
+      await settled(2)
+      expect(JSON.stringify(vi.mocked(batchSearch).mock.calls[1])).toContain("1.0.10")
+    })
+
+    it("does not scan while automatic scans are paused, nor for a refused package", async () => {
+      await pause()
+      const { id } = await manual()
+      const res = await add(id, "1.0.0")
+      expect(res.status).toBe(201)
+      expect((await res.json()).scan).toMatchObject({ paused: true })
+      await prisma.setting.deleteMany()
+      expect((await add(id, "")).status).toBe(400)
+      vi.mocked(auth).mockResolvedValue(null as never)
+      expect((await add(id, "2.0.0")).status).toBe(401)
+      await idle()
+      expect(await prisma.scanJob.count()).toBe(0)
+    })
   })
 
   it("follows a CSV import, once per asset, but not its preview or a skipped row", async () => {

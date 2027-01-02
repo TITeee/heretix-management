@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
-import { suggestPackages } from "@/lib/heretix-api"
+import { isApiUnavailable, suggestPackages } from "@/lib/heretix-api"
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -16,9 +16,9 @@ export async function GET(req: NextRequest) {
       ecosystem: searchParams.get("ecosystem") ?? undefined,
     })
     return NextResponse.json({ suggestions: details.map((d) => d.name), details })
-  } catch {
-    // Suggestions are a convenience, not the search itself — fail quietly
-    // rather than surfacing an error banner for an autocomplete dropdown.
-    return NextResponse.json({ suggestions: [], details: [] })
+  } catch (err) {
+    // Suggestions are a convenience, so this is no error; but an empty list alone would read as
+    // "no such name". Only that it failed is said, not the error, which any user would see.
+    return NextResponse.json({ suggestions: [], details: [], unavailable: isApiUnavailable(err) })
   }
 }
