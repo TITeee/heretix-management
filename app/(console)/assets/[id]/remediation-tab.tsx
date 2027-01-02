@@ -23,7 +23,7 @@ import { AlertDetailSheet, type SheetAlert } from "@/components/alerts/alert-det
 import { SEVERITY_COLORS, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 import { fixStatusLabel } from "@/lib/fix-status"
 import { catalogUrl, isMicrosoftProduct, isWindowsServer, laterUpdateText, type MicrosoftUpdate } from "@/lib/microsoft-updates"
-import { sourcePackageToShow, splitReleaseTargets, type NoFixGroupSummary, type RemediationActionSummary, type RemediationKind, type RemediationPlanSummary, type RemediationSection } from "@/lib/remediation"
+import { REBUILD_ESTIMATE, sourcePackageToShow, splitReleaseTargets, type NoFixGroupSummary, type RemediationActionSummary, type RemediationKind, type RemediationPlanSummary, type RemediationSection } from "@/lib/remediation"
 import type { ShownNote } from "@/lib/update-notes"
 
 type ApiAlert = Omit<SheetAlert, "detectedAt" | "dueDate" | "resolvedAt"> & {
@@ -42,6 +42,7 @@ function toSheetAlert(a: ApiAlert): SheetAlert {
 }
 
 const KIND_LABELS: Record<RemediationKind, string> = {
+  image_rebuild: "Base image",
   os_update: "OS package",
   direct_upgrade: "Direct dependency",
   via_direct: "Transitive dependency",
@@ -52,6 +53,7 @@ const KIND_LABELS: Record<RemediationKind, string> = {
 
 function actionTitle(a: RemediationActionSummary): string {
   switch (a.kind) {
+    case "image_rebuild": return "Rebuild the image"
     case "os_update": return `Update ${a.target}`
     case "direct_upgrade": return `Upgrade ${a.target}`
     case "via_direct": return `Upgrade through ${a.roots.join(", ")}`
@@ -321,11 +323,40 @@ function HostNote({ note }: { note: ShownNote }) {
   )
 }
 
-function ActionRow({ assetId, section, action, note, updates, version, onSelect }: {
+/** The newest build of an image's base, as heretix-cli collect --check-rebuild found it. */
+type NewestBaseSummary = { name: string; built: string | null; checkedAt: string | null; compared: boolean }
+
+function builtText(b: NewestBaseSummary): string {
+  return b.built ? `built ${new Date(b.built).toLocaleDateString()}` : "build date unknown"
+}
+
+function RebuildText({ base, cleared, open }: { base: NewestBaseSummary; cleared: number; open: number }) {
+  return (
+    <>
+      Clears about {cleared} of {open} alerts. Newest <span className="font-mono">{base.name}</span>: {builtText(base)}
+      {base.checkedAt && `, checked ${new Date(base.checkedAt).toLocaleDateString()}`}. {REBUILD_ESTIMATE}
+    </>
+  )
+}
+
+/** When a rebuild has no row of its own: the newest base fixes nothing, or that is not known. */
+function RebuildNote({ base }: { base: NewestBaseSummary }) {
+  return (
+    <p className="text-xs text-muted-foreground">
+      {base.compared
+        ? <>The newest <span className="font-mono">{base.name}</span> ({builtText(base)}) fixes none of these alerts. A newer tag may.</>
+        : <>Not yet compared with the newest <span className="font-mono">{base.name}</span>. The next scan does it.</>}
+    </p>
+  )
+}
+
+function ActionRow({ assetId, section, action, note, newestBase, openCount = 0, updates, version, onSelect }: {
   assetId: string
   section: RemediationSection
   action: RemediationActionSummary
   note?: ShownNote
+  newestBase?: NewestBaseSummary | null
+  openCount?: number
   updates: MicrosoftUpdate[]
   version: number
   onSelect: (a: ApiAlert) => void
@@ -345,7 +376,9 @@ function ActionRow({ assetId, section, action, note, updates, version, onSelect 
             {action.kind === "via_direct" && <>Vulnerable: {action.packages.join(", ")}. </>}
             {/* Same treatment as "Fixed in" in the alert detail panel. One version to go to: the
                 highest of the fixed versions, which the per-alert list below breaks down. */}
-            <UpgradeTo targets={action.upgradeTo} />
+            {action.kind === "image_rebuild"
+              ? newestBase && <RebuildText base={newestBase} cleared={shown.count} open={openCount} />
+              : <UpgradeTo targets={action.upgradeTo} />}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -482,6 +515,7 @@ function NoFixRow({ assetId, group, version, onSelect, onAccepted }: {
 
 type RemediationData = {
   plan: RemediationPlanSummary
+  newestBase: NewestBaseSummary | null
   hostNotes: Record<string, ShownNote>
   acceptedWithFix: RemediationActionSummary[]
 }
@@ -532,7 +566,7 @@ export function RemediationTab({ assetId, version, isImage = false }: { assetId:
   if (error) return <p className="text-sm text-destructive">Failed to load the remediation plan.</p>
   if (!data) return <p className="text-sm text-muted-foreground">Loading...</p>
 
-  const { plan, hostNotes, acceptedWithFix } = data
+  const { plan, newestBase, hostNotes, acceptedWithFix } = data
   const notOffered = Object.values(hostNotes).filter((n) => n.kind === "not-offered").length
   // In the page's unit: findings by source, alerts by binary package. A finding belongs to one
   // group, as its alerts all do, so the sums do not count one twice.
@@ -585,9 +619,10 @@ export function RemediationTab({ assetId, version, isImage = false }: { assetId:
               A fix can take some days to reach the repositories. If it stays this way, check the host&apos;s repositories and mirror.
             </p>
           )}
+          {newestBase && !plan.actions.some((a) => a.kind === "image_rebuild") && <RebuildNote base={newestBase} />}
           {plan.actions.length === 0
             ? <p className="text-sm text-muted-foreground">None. No open alert has a fixed version.</p>
-            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} note={hostNotes[a.key]} updates={updates} version={version} onSelect={select} />)}
+            : plan.actions.map((a) => <ActionRow key={a.key} assetId={assetId} section="actions" action={a} note={hostNotes[a.key]} newestBase={newestBase} openCount={openCount} updates={updates} version={version} onSelect={select} />)}
         </section>
       )}
 

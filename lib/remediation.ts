@@ -1,5 +1,6 @@
 import { buildPURL } from "@/lib/purl"
 import { compareVersions, maxVersion, versionFlavor, type VersionFlavor } from "@/lib/version-compare"
+import type { Rebuild } from "@/lib/newest-base"
 import { emptySeverityCounts, getAlertSeverityTier, type SeverityCounts, type SeverityTier } from "@/lib/severity"
 
 /**
@@ -14,12 +15,16 @@ import { emptySeverityCounts, getAlertSeverityTier, type SeverityCounts, type Se
  */
 
 export type RemediationKind =
+  | "image_rebuild"    // findings the newest build of the image's base does not have (lib/newest-base.ts)
   | "os_update"        // update an OS source package
   | "direct_upgrade"   // upgrade a direct dependency that is itself vulnerable
   | "via_direct"       // a transitive finding, fixed through the direct dependencies that pull it in
   | "go_rebuild"       // Go standard library: rebuild the binaries with a newer Go
   | "package_update"   // a package whose place in the dependency graph is unknown
   | "product_update"   // a product registered by hand (appliance firmware, software outside a package manager)
+
+/** Said wherever the count of a rebuild is shown: what the Dockerfile does to a package is not known. */
+export const REBUILD_ESTIMATE = "Based on the base image only. Packages your Dockerfile pins or updates may differ."
 
 export type RemediationAlertInput = {
   id: string
@@ -65,7 +70,7 @@ type GroupStats = {
 export type RemediationAction = GroupStats & {
   key: string
   kind: RemediationKind
-  /** What to change: the source package, direct dependency, package name, or Java release (javaRelease). */
+  /** What to change: the source package, direct dependency, package name, Java release (javaRelease), or base image. */
   target: string
   /** For via_direct: the direct dependencies pulling the findings in. */
   roots: string[]
@@ -76,7 +81,7 @@ export type RemediationAction = GroupStats & {
    * release lines (2.0.2 and 5.0.9 each have their own target), and per package because the
    * findings of a via_direct group are in different packages. Usually this is a single entry.
    * A Java release has one for the release, named by its groupId, and one for each package that
-   * has to go to another major version.
+   * has to go to another major version. Empty for an image to rebuild.
    */
   upgradeTo: { package: string; from: string; version: string }[]
   /** Distinct vulnerable packages inside. */
@@ -361,6 +366,7 @@ export function targetFor(
 export function buildRemediationPlan(
   alerts: RemediationAlertInput[],
   packages: RemediationPackageInput[],
+  rebuild: Rebuild | null = null,
 ): RemediationPlan {
   const purlOf = (p: { name: string; version: string; ecosystem: string }) => buildPURL(p.name, p.version, p.ecosystem)
   const byPurl = new Map(packages.map((p) => [purlOf(p), p]))
@@ -422,6 +428,12 @@ export function buildRemediationPlan(
     }
 
     let group: ReturnType<typeof action>
+    if (rebuild?.clears(alert)) {
+      group = action("image_rebuild", rebuild.base, [], "image_rebuild")
+      addToStats(group, alert)
+      group.packageSet.add(alert.packageName)
+      continue
+    }
     const pkg = packageByNameVersion.get(`${alert.packageName}\u0000${alert.packageVersion}`)
     // Checked first: an appliance's findings come back with an empty or
     // "advisory" ecosystem, which would otherwise read as an OS package. A

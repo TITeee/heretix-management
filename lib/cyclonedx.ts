@@ -1,6 +1,7 @@
 import { buildPURL, OS_PURL_TYPES, parsePURL, type ParsedPURL } from "@/lib/purl"
 import { installedProgramsOf, isInstalledProgram } from "@/lib/installed-programs"
 import { classifyNonRuntime } from "@/lib/non-runtime"
+import type { NewestBase, NewestBasePackage } from "@/lib/newest-base"
 
 export type CycloneDXComponent = {
   "bom-ref"?: string
@@ -32,7 +33,7 @@ type CycloneDXTool = { vendor?: string; author?: string; name?: string; version?
 
 export type CycloneDXBom = {
   metadata?: {
-    component?: { "bom-ref"?: string; name?: string; version?: string; type?: string; purl?: string }
+    component?: { "bom-ref"?: string; name?: string; version?: string; type?: string; purl?: string; properties?: { name: string; value: string }[] }
     timestamp?: string
     properties?: { name: string; value: string }[]
     // CycloneDX <1.5 (heretix-cli): a flat array. 1.5+ (Syft, Trivy, cdxgen): wrapped in `components`.
@@ -93,7 +94,7 @@ function isPackageComponent(c: CycloneDXComponent): boolean {
   return !!c.purl || !!c.version
 }
 
-function property(c: CycloneDXComponent, name: string): string | undefined {
+function property(c: Pick<CycloneDXComponent, "properties">, name: string): string | undefined {
   return c.properties?.find(p => p.name === name)?.value
 }
 
@@ -315,6 +316,18 @@ function scheduleOf(bom: CycloneDXBom): { apply: "kev" | null } | null {
   return { apply: has("heretix:scheduled-apply", "kev") ? "kev" : null }
 }
 
+// Longer is no image name or package version, and would only be stored and shown.
+const MAX_BASE_TEXT = 255
+
+/** What heretix-cli collect --check-rebuild recorded of the newest build of the image's base. */
+function newestBaseOf(bom: CycloneDXBom, packages: NewestBasePackage[]): NewestBase | null {
+  const target = bom.metadata?.component
+  if (target?.type !== "container") return null
+  const name = property(target, "heretix:newest-base")?.trim()
+  if (!name || name.length > MAX_BASE_TEXT) return null
+  return { name, built: collectionTime(property(target, "heretix:newest-base-built")), packages, left: null }
+}
+
 /** The SBOM's timestamp, or null when it has none or one that is no date the database can hold. */
 function collectionTime(timestamp: unknown): string | null {
   if (typeof timestamp !== "string") return null
@@ -392,6 +405,10 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
   // Fallback when the heretix:direct property is absent (SBOMs from Syft, Trivy, cdxgen, etc.)
   const graph = classifyFromDependencyGraph(bom, depsMap, componentsByRef)
 
+  // The OS packages of the newest base can be of a later release than the image's own.
+  const newestOsEcosystem = bom.metadata?.component ? property(bom.metadata.component, "heretix:newest-base-ecosystem") : undefined
+  const inNewestBase: NewestBasePackage[] = []
+
   const seenPackageKeys = new Set<string>()
   const packages = components.filter(isPackageComponent).map(c => {
     const parsed = c.purl ? parsePURL(c.purl, fallbackDistro) : null
@@ -422,6 +439,16 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     const osManaged = detectOsManaged && !isOsPackage && isOsManagedLanguagePackage(c, ecosystem)
     const sourcePackage = sourcePackageOf(c, name, isOsPackage)
     const nonRuntime = classifyNonRuntimeHere && isOsPackage ? classifyNonRuntime(name, sourcePackage) : null
+    const newestVersion = property(c, "heretix:newest-base-version")
+    if (newestVersion && newestVersion.length <= MAX_BASE_TEXT && c.version) {
+      const newestSourceVersion = property(c, "heretix:newest-base-source-version")
+      inNewestBase.push({
+        name, installed: c.version, version: newestVersion,
+        ecosystem: isOsPackage ? newestOsEcosystem ?? ecosystem : ecosystem,
+        ...(sourcePackage && { sourcePackage }),
+        ...(newestSourceVersion && { sourceVersion: newestSourceVersion }),
+      })
+    }
     const category = property(c, "heretix:category") ?? (osManaged ? "os-managed" : nonRuntime)
     return {
       name,
@@ -475,6 +502,7 @@ export function convertCycloneDXToInventory(bom: CycloneDXBom) {
     sbomTool: extractSbomTool(bom),
     schedule: type === "host" ? scheduleOf(bom) : null,
     packages,
+    newestBase: newestBaseOf(bom, inNewestBase),
     installedPrograms: installedProgramsOf(components),
   }
 }

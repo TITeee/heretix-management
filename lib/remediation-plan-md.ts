@@ -5,9 +5,10 @@
  * Text from the data (summaries, workarounds, package names) is untrusted: inline it is escaped so
  * it cannot turn into markup or HTML, and a workaround goes into a fenced block, verbatim.
  */
+import { REBUILD_ESTIMATE } from "@/lib/remediation"
 import { osCommands, printable, shQuote } from "@/lib/remediation-plan-commands"
 import { catalogUrl, isMicrosoftProduct, isWindowsServer, laterUpdateText } from "@/lib/microsoft-updates"
-import { restartText, type Check, type DependencyItem, type NoFixItem, type OsUpdateItem, type PlanAlertLine, type PlanDocument, type PlanItem, type ProductItem, type WorkaroundGroup } from "@/lib/remediation-plan"
+import { restartText, type Check, type DependencyItem, type NoFixItem, type OsUpdateItem, type PlanAlertLine, type PlanDocument, type PlanItem, type ProductItem, type RebuildItem, type WorkaroundGroup } from "@/lib/remediation-plan"
 
 const LEVEL: Record<Check["level"], string> = { ok: "OK", warning: "Warning", attention: "Needs attention" }
 const TIER: Record<PlanAlertLine["severity"], string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", na: "Unknown" }
@@ -98,7 +99,21 @@ function osUpdate(item: OsUpdateItem): string {
  * for one of them that the rebuild does not do for all. Whether the newest base has the fixes is
  * not known here: the scan of the new image says.
  */
-function imageRebuild(items: OsUpdateItem[]): string {
+function imageRebuild(items: OsUpdateItem[], rebuild: RebuildItem | undefined, total: number): string {
+  const how = [
+    "1. If the Dockerfile pins the base image (a digest, a full patch tag) or package versions, update those pins first: a rebuild changes nothing they hold.",
+    "2. Build on the newest base, without the layer cache:",
+    "",
+    mdFence("docker build --pull --no-cache -t <image> .", "sh"),
+    "",
+  ]
+  const cleared = rebuild && [
+    `Building the image again on the newest **${mdText(rebuild.base)}**${rebuild.built ? ` (built ${rebuild.built.slice(0, 10)})` : ""} clears about ${rebuild.alerts.length} of the ${total} finding(s).${rebuild.checkedAt ? ` Checked ${rebuild.checkedAt.toISOString().slice(0, 10)}.` : ""} ${REBUILD_ESTIMATE}`,
+    "",
+    findings(rebuild.alerts),
+    "",
+  ]
+  if (items.length === 0) return ["## Rebuild the image", "", ...(cleared ?? []), ...how, "3. Scan the new image (see Verify)."].join("\n")
   const rows = items.map((i) => [
     mdText(i.sourcePackage),
     i.binaries.map((b) => mdText(b.name)).join(", "),
@@ -112,7 +127,10 @@ function imageRebuild(items: OsUpdateItem[]): string {
   return [
     "## Rebuild the image",
     "",
-    `The OS packages are updated by building the image again, not by changing a running container. One rebuild takes every source package below to its distribution's newest build:`,
+    ...(cleared ?? []),
+    rebuild
+      ? "These OS packages have findings that the newest base does not clear: the Dockerfile installs them, or the base does not have the fix yet. Built without the layer cache, the image takes the distribution's newest build of those it installs without a pinned version:"
+      : `The OS packages are updated by building the image again, not by changing a running container. One rebuild takes every source package below to its distribution's newest build:`,
     "",
     "| Source package | Packages | Installed | Target (or later) | Findings |",
     "|---|---|---|---|---|",
@@ -124,12 +142,10 @@ function imageRebuild(items: OsUpdateItem[]): string {
     "",
     checks(list),
     "",
-    "1. If the Dockerfile pins the base image (a digest, a full patch tag) or package versions, update those pins first: a rebuild changes nothing they hold.",
-    "2. Build on the newest base, without the layer cache:",
-    "",
-    mdFence("docker build --pull --no-cache -t <image> .", "sh"),
-    "",
-    "3. Scan the new image (see Verify). heretix cannot tell whether the newest base already has these fixes: the scan is the check.",
+    ...how,
+    rebuild
+      ? "3. Scan the new image (see Verify): the scan says which of these the rebuild fixed as well."
+      : "3. Scan the new image (see Verify). heretix cannot tell whether the newest base already has these fixes: the scan is the check.",
   ].join("\n")
 }
 
@@ -190,6 +206,7 @@ function noFix(item: NoFixItem): string {
 
 function body(item: PlanItem): string {
   switch (item.kind) {
+    case "image_rebuild": return ""
     case "os_update": return osUpdate(item)
     case "product_update": return product(item)
     case "no_fix": return noFix(item)
@@ -213,8 +230,9 @@ export function renderPlanMarkdown(doc: PlanDocument): string {
   // An image's OS packages are one rebuild, written once; the steps are what it does not fix.
   const isImageOs = (i: PlanItem): i is OsUpdateItem => i.kind === "os_update" && i.image
   const imageOs = doc.items.filter(isImageOs)
-  if (imageOs.length > 0) out.push(imageRebuild(imageOs))
-  doc.items.filter((i) => !isImageOs(i)).forEach((item, i) => {
+  const rebuild = doc.items.find((i) => i.kind === "image_rebuild")
+  if (rebuild || imageOs.length > 0) out.push(imageRebuild(imageOs, rebuild, doc.alertCount))
+  doc.items.filter((i) => !isImageOs(i) && i !== rebuild).forEach((item, i) => {
     out.push(`## ${i + 1}. ${mdText(item.title)}`)
     out.push(findings(item.alerts))
     if (item.checks.length > 0) out.push("Checks:\n\n" + checks(item.checks))

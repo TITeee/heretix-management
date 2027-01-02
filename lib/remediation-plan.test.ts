@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest"
 import { buildRemediationPlan } from "./remediation"
 import { buildPlanDocument, isSafeToken, type OsUpdateItem, type PlanAlert, type PlanAsset, type PlanPackage } from "./remediation-plan"
 import { renderPlanMarkdown, mdFence, mdText } from "./remediation-plan-md"
+import { planData } from "./remediation-plan-json"
 import { renderPlanScript } from "./remediation-plan-sh"
 
 const host: PlanAsset = { name: "web-01", hostname: "web-01", assetType: "host", osName: "Debian 12", scannedAt: new Date("2026-11-28T00:00:00Z"), inventoryAt: new Date("2026-11-20T00:00:00Z"), sbomTool: "heretix-cli 0.9.0" }
@@ -201,6 +202,64 @@ describe("renderPlanMarkdown", () => {
     expect(md).toContain("heretix cannot tell whether the newest base already has these fixes")
     expect(md).not.toContain("RUN ")
     expect(md).not.toContain("apt-get install --only-upgrade --simulate")
+  })
+})
+
+describe("the newest build of an image's base", () => {
+  const image = { ...host, assetType: "docker_image" }
+  const cleared = [alert({ externalId: "CVE-2026-1" }), alert({ externalId: "CVE-2026-2", isKev: true })]
+  const ffmpeg = alert({ externalId: "CVE-2026-3", packageName: "ffmpeg", sourcePackage: "ffmpeg", packageVersion: "7:5.1", fixedVersion: "7:5.2" })
+  const packages = [pkg({}), pkg({ name: "ffmpeg", sourcePackage: "ffmpeg", version: "7:5.1" })]
+  const rebuild = { base: "node:22-slim", clears: (a: { externalId?: string }) => ["CVE-2026-1", "CVE-2026-2"].includes(a.externalId!) }
+  const build = (alerts: PlanAlert[], r: typeof rebuild | null = rebuild) => buildPlanDocument({
+    asset: image, newestBase: { built: "2026-11-25T10:00:00.000Z" }, plan: buildRemediationPlan(alerts, packages.map((p) => ({ ...p, deps: [] })), r),
+    alerts, packages, workarounds: new Map(), generatedAt: now,
+  })
+
+  it("puts what it clears in one step, and the rest where it was", () => {
+    const d = build([...cleared, ffmpeg])
+    expect(d.checks).toMatchObject([{ level: "ok" }])
+    expect(d.items.map((i) => [i.kind, i.alerts.length])).toEqual([["image_rebuild", 2], ["os_update", 1]])
+    expect(d.items[0]).toMatchObject({ title: "Rebuild the image on the newest node:22-slim", base: "node:22-slim", built: "2026-11-25T10:00:00.000Z", checkedAt: image.inventoryAt })
+    expect(build([...cleared, ffmpeg], null).items.map((i) => i.kind)).toEqual(["os_update", "os_update"])
+  })
+
+  it("says in the procedure how many it clears, and what may be left", () => {
+    const md = renderPlanMarkdown(build([...cleared, ffmpeg]))
+    expect(md.match(/^## Rebuild the image$/gm)).toHaveLength(1)
+    expect(md).toContain("on the newest **node:22-slim** (built 2026-11-25) clears about 2 of the 3 finding(s). Checked 2026-11-20. Based on the base image only. Packages your Dockerfile pins or updates may differ.")
+    expect(md).toContain("findings that the newest base does not clear")
+    expect(md).toContain("| ffmpeg | ffmpeg |")
+    expect(md).not.toContain("| openssl | libssl3 |")
+    expect(md).not.toContain("heretix cannot tell whether")
+    expect(md.match(/docker build --pull --no-cache/g)).toHaveLength(1)
+  })
+
+  it("needs no table when the rebuild clears every OS package", () => {
+    const md = renderPlanMarkdown(build(cleared))
+    expect(md).toContain("clears about 2 of the 2 finding(s)")
+    expect(md).toContain("docker build --pull --no-cache")
+    expect(md).not.toContain("| Source package |")
+  })
+
+  it("leaves the dates out when neither is known", () => {
+    const md = renderPlanMarkdown(buildPlanDocument({
+      asset: { ...image, inventoryAt: null }, plan: buildRemediationPlan(cleared, packages.map((p) => ({ ...p, deps: [] })), rebuild),
+      alerts: cleared, packages, workarounds: new Map(), generatedAt: now,
+    }))
+    expect(md).toContain("on the newest **node:22-slim** clears about 2 of the 2 finding(s). Based on the base image only.")
+  })
+
+  it("gives heretix-cli remediate nothing to apply: an image is not updated in place", () => {
+    const data = planData(build([...cleared, ffmpeg]), "a1")
+    expect(data.steps).toEqual([])
+    expect(data.notApplied).toMatchObject({ osUpdatesWithoutPackages: 2, products: 0, noFix: 0, dependencies: 0 })
+  })
+
+  it("escapes a base image name that holds markup", () => {
+    const md = renderPlanMarkdown(build(cleared, { ...rebuild, base: "x](http://evil.example) <img src=x>" }))
+    expect(md).not.toMatch(/(?<!\\)<img/)
+    expect(md).not.toMatch(/(?<!\\)\]\(http/)
   })
 })
 

@@ -68,6 +68,7 @@ function Change({ now, before, format = n, higherIsBetter }: {
 function changeTitle(c: ChangeToMake): string {
   const to = c.version ? ` to ${c.version}` : ""
   switch (c.kind) {
+    case "image_rebuild": return `Rebuild the image on the newest ${c.target}`
     case "os_update": return `Update ${c.target}${to}`
     case "direct_upgrade": return `Upgrade ${c.target}${to}`
     case "via_direct": return `Upgrade the dependency that pulls in ${c.target}`
@@ -419,7 +420,7 @@ function Notes({ report }: { report: ExecutiveReport }) {
     <Section title="Notes">
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
         <li>A finding is one vulnerability in one package on one asset. Open means open or in progress.</li>
-        <li>A change to make is one update or upgrade that resolves a group of findings, as on an asset&apos;s Remediation tab. Changes are worked out from the findings as they are now, so they are not compared with the previous period.</li>
+        <li>A change to make is one update or upgrade that resolves a group of findings, as on an asset&apos;s Remediation tab. Changes are worked out from the findings as they are now, so they are not compared with the previous period. The number for rebuilding an image is an estimate from its base image only.</li>
         <li>Known exploited means listed in CISA&apos;s Known Exploited Vulnerabilities catalog.</li>
         <li>
           Action needed: a known exploited finding past its due date, or a malicious package, is open. Behind target: under {pct(report.onTimeTarget)} were

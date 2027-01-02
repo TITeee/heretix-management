@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { parseNewestBase, rebuildOf, type Rebuild } from "@/lib/newest-base"
 import {
   buildRemediationPlan,
   compareAlertUrgency,
@@ -45,21 +46,27 @@ function loadAlerts(assetId: string, where: object): Promise<PlanAlert[]> {
   return prisma.alert.findMany({ where: { assetId, ...where }, select: PLAN_COLUMNS })
 }
 
+async function loadRebuild(assetId: string): Promise<Rebuild | null> {
+  const asset = await prisma.asset.findUnique({ where: { id: assetId }, select: { newestBase: true } })
+  return rebuildOf(parseNewestBase(asset?.newestBase))
+}
+
 /** The asset's open alerts grouped into changes and no-fix groups, without the accepted-with-fix ones. */
 export async function loadOpenPlan(assetId: string): Promise<RemediationPlan> {
-  const [alerts, packages] = await Promise.all([loadAlerts(assetId, OPEN_WHERE), loadPackages(assetId)])
-  return buildRemediationPlan(alerts, packages)
+  const [alerts, packages, rebuild] = await Promise.all([loadAlerts(assetId, OPEN_WHERE), loadPackages(assetId), loadRebuild(assetId)])
+  return buildRemediationPlan(alerts, packages, rebuild)
 }
 
 /** The asset's open alerts grouped into changes and no-fix groups, plus the accepted-with-fix changes. */
 export async function loadRemediation(assetId: string): Promise<{ plan: RemediationPlan; acceptedWithFix: RemediationPlan["actions"] }> {
-  const [alerts, accepted, packages] = await Promise.all([
+  const [alerts, accepted, packages, rebuild] = await Promise.all([
     loadAlerts(assetId, OPEN_WHERE),
     loadAlerts(assetId, ACCEPTED_WITH_FIX_WHERE),
     loadPackages(assetId),
+    loadRebuild(assetId),
   ])
   return {
-    plan: buildRemediationPlan(alerts, packages),
+    plan: buildRemediationPlan(alerts, packages, rebuild),
     acceptedWithFix: buildRemediationPlan(accepted, packages).actions,
   }
 }
@@ -70,11 +77,12 @@ export async function loadRemediation(assetId: string): Promise<{ plan: Remediat
  * loaded). Only the list a section needs is read.
  */
 export async function groupAlertIds(assetId: string, section: RemediationSection, key: string): Promise<string[] | null> {
-  const [alerts, packages] = await Promise.all([
+  const [alerts, packages, rebuild] = await Promise.all([
     loadAlerts(assetId, section === "accepted" ? ACCEPTED_WITH_FIX_WHERE : OPEN_WHERE),
     loadPackages(assetId),
+    section === "accepted" ? null : loadRebuild(assetId),
   ])
-  const plan = buildRemediationPlan(alerts, packages)
+  const plan = buildRemediationPlan(alerts, packages, rebuild)
   const groups = section === "noFix" ? plan.noFix : plan.actions
   const group = groups.find((g) => g.key === key)
   if (!group) return null

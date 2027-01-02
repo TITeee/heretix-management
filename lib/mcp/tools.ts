@@ -17,6 +17,7 @@ import { getVulnerabilityById } from "@/lib/heretix-api"
 import { escapeLike } from "@/lib/like"
 import { logger } from "@/lib/logger"
 import { slaBrief, slaDetail } from "@/lib/mcp/sla"
+import { REBUILD_ESTIMATE } from "@/lib/remediation"
 import { loadPlanDocument } from "@/lib/remediation-plan-data"
 import type { PlanAlertLine, PlanItem } from "@/lib/remediation-plan"
 import { getScanStatuses } from "@/lib/scan-status"
@@ -390,6 +391,11 @@ function summarizeLines(lines: PlanAlertLine[], due: Map<string, Due>, slaEnable
 /** What to change, and what else the change brings: only what the kinds of item have in common is left out. */
 function changeOf(item: PlanItem): Record<string, unknown> {
   switch (item.kind) {
+    case "image_rebuild":
+      return {
+        baseImage: item.base, newestBuild: item.built, checkedAt: iso(item.checkedAt),
+        note: `An estimate: the newest build of the base image does not have these, so building the image again should clear them. ${REBUILD_ESTIMATE} The other steps are what that leaves.`,
+      }
     case "os_update":
       return {
         sourcePackage: item.sourcePackage,

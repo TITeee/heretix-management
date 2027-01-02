@@ -126,6 +126,16 @@ export type OsUpdateItem = ItemBase & {
   updatePackages: string[]
 }
 
+/** An image's findings that are gone once it is built again on the newest build of its base. */
+export type RebuildItem = ItemBase & {
+  kind: "image_rebuild"
+  base: string
+  /** When that build was made, when the image says. */
+  built: string | null
+  /** When it was looked up: when the image was collected. */
+  checkedAt: Date | null
+}
+
 export type DependencyItem = ItemBase & {
   kind: "direct_upgrade" | "via_direct" | "package_update" | "go_rebuild"
   ecosystem: string
@@ -163,7 +173,7 @@ export type NoFixItem = ItemBase & {
  */
 export type WorkaroundGroup = { text: string; sources: string[]; findings: string[] }
 
-export type PlanItem = OsUpdateItem | DependencyItem | ProductItem | NoFixItem
+export type PlanItem = RebuildItem | OsUpdateItem | DependencyItem | ProductItem | NoFixItem
 
 export type PlanDocument = {
   asset: PlanAsset
@@ -218,6 +228,7 @@ export function restartText(services: string[]): string {
 const WIDE = /^(glibc|glibc-common|libc6|libc-bin|musl|systemd|libsystemd0|openssl-libs|libssl\d.*|dbus.*)$/
 
 const TITLES: Record<PlanItem["kind"], (target: string) => string> = {
+  image_rebuild: (t) => `Rebuild the image on the newest ${t}`,
   os_update: (t) => `Update ${t}`,
   direct_upgrade: (t) => `Upgrade ${t}`,
   via_direct: (t) => `Upgrade ${t} (brings in the vulnerable packages)`,
@@ -419,6 +430,7 @@ function noFixItem(key: string, fixStatus: string | null, alerts: PlanAlert[], p
 
 export type BuildPlanInput = {
   asset: PlanAsset
+  newestBase?: { built: string | null } | null
   plan: RemediationPlan
   alerts: PlanAlert[]
   packages: PlanPackage[]
@@ -430,14 +442,19 @@ export type BuildPlanInput = {
 
 /** The plan as a document, most urgent group first, as on the Remediation tab. */
 export function buildPlanDocument(input: BuildPlanInput): PlanDocument {
-  const { asset, plan, alerts, packages, workarounds, microsoftUpdates = [], generatedAt } = input
+  const { asset, newestBase, plan, alerts, packages, workarounds, microsoftUpdates = [], generatedAt } = input
   const byId = new Map(alerts.map((a) => [a.id, a]))
   const groupAlerts = (ids: string[]) => ids.map((id) => byId.get(id)).filter((a): a is PlanAlert => !!a).sort(compareAlertUrgency)
 
   const items: PlanItem[] = []
   for (const group of plan.actions) {
     const list = groupAlerts(group.alertIds)
-    if (group.kind === "os_update") items.push(osUpdateItem(group, list, packages, asset))
+    if (group.kind === "image_rebuild") {
+      items.push({
+        kind: "image_rebuild", key: group.key, section: "actions", title: TITLES.image_rebuild(group.target), alerts: list.map(alertLine), checks: [],
+        base: group.target, built: newestBase?.built ?? null, checkedAt: asset.inventoryAt,
+      })
+    } else if (group.kind === "os_update") items.push(osUpdateItem(group, list, packages, asset))
     else if (group.kind === "product_update") items.push(productItem(group, list, packages, workarounds.get(group.key), microsoftUpdates))
     else items.push(dependencyItem(group, list))
   }

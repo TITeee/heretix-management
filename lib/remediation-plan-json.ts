@@ -84,7 +84,8 @@ export function planData(doc: PlanDocument, assetId: string): PlanData {
       const step = stepOf(item)
       if (step) steps.push(step)
       else notApplied.osUpdatesWithoutPackages++
-    } else if (item.kind === "product_update") notApplied.products++
+    } else if (item.kind === "image_rebuild") notApplied.osUpdatesWithoutPackages++
+    else if (item.kind === "product_update") notApplied.products++
     else if (item.kind === "no_fix") notApplied.noFix++
     else notApplied.dependencies++
   }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { areAutoScansPaused } from "@/lib/scan-pause"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
@@ -35,6 +36,7 @@ export const GET = withApiErrorHandling("assets.list", async (req: NextRequest) 
     orderBy: { createdAt: "desc" },
     ...(limit > 0 && { take: limit }),
     include: { _count: { select: { packages: true, alerts: true } } },
+    omit: { newestBase: true },
   })
   return NextResponse.json(assets)
 })
@@ -295,6 +297,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
 
     const asset = await prisma.asset.update({
       where: { id: existing.id },
+      omit: { newestBase: true },
       data: {
         // Only a given name renames the asset: a CI upload without one must
         // keep the display name someone set in the console.
@@ -309,6 +312,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
         scheduledApply: inventory.schedule?.apply ?? null,
         silentNotifiedAt: null,
         sbomTool: inventory.sbomTool ?? null,
+        newestBase: inventory.newestBase ?? Prisma.DbNull,
       },
     })
     await createAuditLog({
@@ -321,6 +325,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
 
   // New asset
   const asset = await prisma.asset.create({
+    omit: { newestBase: true },
     data: {
       name: name ?? hostname,
       hostname,
@@ -333,6 +338,7 @@ export const POST = withApiErrorHandling("assets.create", async (req: NextReques
       scheduledSeenAt: inventory.schedule ? new Date() : null,
       scheduledApply: inventory.schedule?.apply ?? null,
       sbomTool: inventory.sbomTool ?? null,
+      newestBase: inventory.newestBase ?? Prisma.DbNull,
       packages: { create: incomingPackages },
       installedPrograms: { createMany: { data: installedPrograms } },
     },

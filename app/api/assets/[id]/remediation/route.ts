@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { withApiErrorHandling } from "@/lib/api-handler"
 import { summarizeGroup, summarizePlan } from "@/lib/remediation"
 import { loadRemediation } from "@/lib/remediation-data"
+import { parseNewestBase } from "@/lib/newest-base"
 import { noteFor, type ShownNote } from "@/lib/update-notes"
 
 /**
@@ -25,7 +26,7 @@ export const GET = withApiErrorHandling("assets.remediation", async (
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { id } = await params
-  const asset = await prisma.asset.findUnique({ where: { id }, select: { id: true, updateNotes: true } })
+  const asset = await prisma.asset.findUnique({ where: { id }, select: { id: true, updateNotes: true, newestBase: true, inventoryAt: true } })
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 })
 
   const { plan, acceptedWithFix } = await loadRemediation(id)
@@ -36,8 +37,11 @@ export const GET = withApiErrorHandling("assets.remediation", async (
     const note = noteFor(a, asset.updateNotes, now)
     if (note) hostNotes[a.key] = note
   }
+  const newestBase = parseNewestBase(asset.newestBase)
   return NextResponse.json({
     plan: summarizePlan(plan),
+    // The image's base as of its last SBOM, for what a rebuild clears; null when it was not looked up.
+    newestBase: newestBase && { name: newestBase.name, built: newestBase.built, checkedAt: asset.inventoryAt, compared: newestBase.left !== null },
     hostNotes,
     acceptedWithFix: acceptedWithFix.map(summarizeGroup),
   })

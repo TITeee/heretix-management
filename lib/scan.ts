@@ -21,6 +21,7 @@ import { isUnfixedExclusionOn, UNFIXED_LEFT_OUT_REASON } from "@/lib/unfixed-fin
 import { findInactiveKernels, INACTIVE_KERNEL_CATEGORY, isInactiveKernelExclusionOn } from "@/lib/inactive-kernel"
 import { ROLE_NOT_INSTALLED_JUSTIFICATION, roleNotInstalled, roleNotInstalledNote } from "@/lib/windows-roles"
 import { distroAdvisoryOf } from "@/lib/fix-source"
+import { parseNewestBase, searchNewestBase } from "@/lib/newest-base"
 
 const BATCH_SIZE = 1000
 
@@ -792,6 +793,21 @@ async function scanAssetNow(
           data: { findingsCut: true, findingsMatched: c.matched, findingsReturned: c.returned },
         })
       }
+    }
+
+    // What the newest build of an image's base still has, for the Remediation tab. Apart from the
+    // alerts: when it cannot be asked the scan stands, and the tab says it is not compared.
+    const newestBase = parseNewestBase(asset.newestBase)
+    if (newestBase) {
+      const left = await searchNewestBase(newestBase).catch((err) => {
+        logger.warn("newest base image not compared", { assetId, error: err instanceof Error ? err.message : String(err) })
+        return null
+      })
+      // Not over what an import during this scan brought: that one is for its own scan.
+      await prisma.asset.updateMany({
+        where: { id: assetId, inventoryAt: asset.inventoryAt },
+        data: { newestBase: { ...newestBase, left } },
+      })
     }
 
     await prisma.scanJob.update({

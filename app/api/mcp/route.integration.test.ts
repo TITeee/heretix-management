@@ -457,6 +457,23 @@ describe("get_remediation_plan", () => {
     expect(steps.find((x: { kind: string }) => x.kind === "os_update").image).toMatch(/base image/)
   })
 
+  it("names the base image to rebuild on, for the findings its newest build does not have", async () => {
+    const collected = new Date("2027-01-02T00:00:00Z")
+    const app = await prisma.asset.create({ data: {
+      name: "app", hostname: "app", assetType: "docker_image", osId: "debian", osVersionId: "12", osName: "Debian 12", inventoryAt: collected,
+      newestBase: { name: "node:22-slim", built: "2026-12-19T00:00:00.000Z", packages: [], left: { '["libssl3","3.0.1"]': ["CVE-2026-2"] } },
+    } })
+    await prisma.alert.createMany({ data: ["CVE-2026-1", "CVE-2026-2"].map((externalId) => (
+      { assetId: app.id, packageName: "libssl3", packageVersion: "3.0.1", sourcePackage: "openssl", ecosystem: "Debian:12", externalId, sources: ["osv"], fixedVersion: "3.0.9" }
+    )) })
+    const { steps } = await call(await token(), "get_remediation_plan", { asset: "app" })
+    expect(steps.find((s: { kind: string }) => s.kind === "image_rebuild")).toMatchObject({
+      baseImage: "node:22-slim", newestBuild: "2026-12-19T00:00:00.000Z", checkedAt: collected.toISOString(), vulnerabilities: { total: 1 },
+      note: expect.stringContaining("Packages your Dockerfile pins or updates may differ."),
+    })
+    expect(steps.find((s: { kind: string }) => s.kind === "os_update")).toMatchObject({ sourcePackage: "openssl", vulnerabilities: { total: 1 } })
+  })
+
   it("names the libraries of a Java release, which its title only counts", async () => {
     const app = await prisma.asset.create({ data: { name: "java", hostname: "java", assetType: "docker_image", osId: "debian", osVersionId: "12", osName: "Debian 12" } })
     await prisma.alert.createMany({ data: ["tomcat-catalina", "tomcat-coyote"].map((name, i) => (

@@ -133,6 +133,7 @@ Every asset page (container image, host, or appliance) opens on a **Remediation*
 
 | Change | Groups |
 |---|---|
+| Rebuild the image | On a container image collected with `heretix-cli collect --check-rebuild`: the findings that are gone in the newest build of its base image. See *What a rebuild clears* below |
 | Update an OS package | OS findings by source package (e.g. `openssh` and `openssh-clients` together) |
 | Upgrade a direct dependency | A vulnerable package that the project depends on directly |
 | Upgrade through direct dependencies | A vulnerable transitive package, under the direct dependencies that pull it in (from the SBOM's dependency graph). The version to raise them to is not worked out |
@@ -141,6 +142,13 @@ Every asset page (container image, host, or appliance) opens on a **Remediation*
 | Update a package | A language package whose place in the dependency graph is unknown. For Java projects known to release their libraries together (Tomcat, Spring, Netty, Jackson, Logback and others), the libraries of one version are one change: "Update org.apache.tomcat 10.1.16 (7 packages)". A library whose fix is only in another major version is named behind the target: "Upgrade to 5.3.42 or later (spring-web: 6.0.0 or later)" |
 
 The version to upgrade to is the highest fixed version the advisories name, and always reads "or later": a project can skip that very version (Apache Tomcat went from 10.1.57 to 10.1.59), and heretix does not know which versions were released. Take the next one up.
+
+**What a rebuild clears.** Many findings of an image are in the image it is built on (`FROM node:22-slim`). With `--check-rebuild`, heretix-cli records the package versions of that image's newest build in the SBOM, and the scan looks those up as well: an alert whose vulnerability is not found in the newer version goes into **Rebuild the image**, and the other changes are what the rebuild leaves. heretix-management itself never connects to a registry.
+
+- The count is an estimate from the base image only; what the Dockerfile does to a package is not looked at. One it pins (`npm install -g npm@10.8.0`) is counted although a rebuild leaves it as it is. One it adds (`apt-get install ffmpeg`), or updates to newer than the base has, is not counted although a rebuild may fix it.
+- **Fixes none of these alerts** usually means that the base has no newer build with fixes, as when its tag is no longer updated (`postgres:17.11` once 17.12 is out). The `FROM` then has to name a newer tag.
+- The date it was checked is that of the SBOM. Collect the image regularly, weekly for example: right after a build there is nothing to clear.
+- It is only shown. The alerts stay open until the rebuilt image is collected and scanned.
 
 **Why an update is not on the host yet.** When `heretix-cli remediate` runs on a host, by hand or in the nightly run with `--apply kev`, it asks the host's repositories about every OS update of the plan, also those it does not apply. The change then says:
 
@@ -164,7 +172,7 @@ The groups can be taken away as a work procedure, for the people who make the ch
 | Group | In the plan |
 |---|---|
 | Update an OS package, on a host | Every installed binary of the source package, updated together: a check that changes nothing, the update, a check of the versions afterwards, and the services to restart (those that had the packages loaded at the scan, when heretix-cli collected as root) |
-| Update an OS package, on an image | One step for all of them: build the image again on the newest base without the layer cache (`docker build --pull --no-cache`), after updating any pin in the Dockerfile, then scan it. heretix cannot tell whether the newest base has the fixes, so the scan is the check. The source packages are a table inside that step, with their targets, and the numbered steps are only what a rebuild does not fix (dependencies, no-fix findings) |
+| Update an OS package, on an image | One step for all of them: build the image again on the newest base without the layer cache (`docker build --pull --no-cache`), after updating any pin in the Dockerfile, then scan it. For an image collected with `--check-rebuild`, the step says first about how many findings that clears, and the rest is what may be left; otherwise heretix cannot tell whether the newest base has the fixes, and the scan is the check. The source packages are a table inside that step, with their targets, and the numbered steps are only what a rebuild does not fix (dependencies, no-fix findings) |
 | Dependencies and Go | The versions to reach, to change in the project that builds the asset |
 | Update a product | The target versions, to install with the vendor's own means (for a Microsoft product, the KB to install and, for Windows Server, the restart), and the workarounds until then |
 | No fix available | The vendor's fix status, the workarounds, and the facts about the package (nothing depends on it, nothing had it loaded) |

@@ -52,6 +52,9 @@ model Asset {
   remediationSummary String?
   // Why its last report left updates out (lib/update-notes.ts), for the Remediation tab only.
   updateNotes        Json?
+  // An image only: the newest build of the image it is built on, from its last SBOM, and what the
+  // last scan found in it (lib/newest-base.ts). Only shown, on the Remediation tab.
+  newestBase         Json?
   sbomTool         String? // e.g. "syft 1.51.0", "heretix-cli 0.1.4" — from the imported SBOM's metadata.tools
   packages         Package[]
   installedPrograms InstalledProgram[]

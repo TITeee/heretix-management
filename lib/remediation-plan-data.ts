@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db"
 import { getVulnerabilityById } from "@/lib/heretix-api"
 import { loadMicrosoftUpdates } from "@/lib/microsoft-updates-data"
+import { parseNewestBase, rebuildOf } from "@/lib/newest-base"
 import { buildRemediationPlan, compareAlertUrgency } from "@/lib/remediation"
 import { buildPlanDocument, type GroupWorkarounds, type PlanAlert, type PlanDocument } from "@/lib/remediation-plan"
 import { collectWorkarounds, type WorkaroundDetail } from "@/lib/workarounds"
@@ -85,7 +86,7 @@ export async function readWorkarounds(
 export async function loadPlanDocument(assetId: string, fetcher: DetailFetcher | null = fetchDetail): Promise<PlanDocument | null> {
   const asset = await prisma.asset.findUnique({
     where: { id: assetId },
-    select: { name: true, hostname: true, assetType: true, osName: true, scannedAt: true, inventoryAt: true, sbomTool: true },
+    select: { name: true, hostname: true, assetType: true, osName: true, scannedAt: true, inventoryAt: true, sbomTool: true, newestBase: true },
   })
   if (!asset) return null
 
@@ -107,7 +108,8 @@ export async function loadPlanDocument(assetId: string, fetcher: DetailFetcher |
     }),
   ])
 
-  const plan = buildRemediationPlan(alerts, packages)
+  const newestBase = parseNewestBase(asset.newestBase)
+  const plan = buildRemediationPlan(alerts, packages, rebuildOf(newestBase))
   const byId = new Map(alerts.map((a) => [a.id, a]))
   const needWorkarounds = [...plan.actions.filter((g) => g.kind === "product_update"), ...plan.noFix]
   const [workarounds, microsoftUpdates] = await Promise.all([
@@ -115,5 +117,5 @@ export async function loadPlanDocument(assetId: string, fetcher: DetailFetcher |
     loadMicrosoftUpdates(assetId, plan.actions),
   ])
 
-  return buildPlanDocument({ asset, plan, alerts, packages, workarounds, microsoftUpdates, generatedAt: new Date() })
+  return buildPlanDocument({ asset, newestBase, plan, alerts, packages, workarounds, microsoftUpdates, generatedAt: new Date() })
 }
